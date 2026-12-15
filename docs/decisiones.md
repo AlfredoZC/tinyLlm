@@ -29,7 +29,13 @@ en el momento en que ocurre.
 - **Por qué:** los números de capítulo no son texto del libro y el modelo gastaría capacidad en
   aprenderlos; los títulos sí aportan estructura y son pocos (66).
 - **Resultado medido:** 3.940.820 bytes, 3.813.563 caracteres, 1189 capítulos, 704.374 palabras.
-- **Reproducibilidad:** el script verifica el SHA-256 del archivo descargado y avisa si cambió.
+- **Reproducibilidad:** el script verifica el SHA-256 del archivo descargado y se detiene si cambió (con
+  `ALLOW_CHECKSUM_MISMATCH=1` lo construye igual, avisando; ver P12).
+- **Regla de palabras de las estadísticas:** el texto se pasa a minúsculas y una palabra es una racha máxima
+  de `[a-záéíóúüñâêîôû]+`; dígitos, puntuación y espacios la separan. Con esa regla: 704.374 palabras (con
+  `\w+`, que también junta dígitos y guion bajo, una revisión obtuvo 704.391 palabras y 28.116 distintas, 0,003 %
+  de diferencia: la regla forma parte del número). `scripts/corpus_stats.py` calcula todas las cifras de D2,
+  D3 y D4 con esa regla; se ejecutó el 2026-12-15 y reprodujo los valores ya escritos, sin cambios.
 
 ### D3. Tokenizador BPE a nivel de byte, con catálogo inicial de 256 (2026-12-14)
 - **Decisión:** el catálogo empieza con los 256 valores posibles de un byte; el texto se lee como bytes
@@ -46,7 +52,7 @@ en el momento en que ocurre.
 - **Decisión:** vocabulario de 1024 tokens (configuración inicial del modelo). Cada fusión agrega
   exactamente un token, así que 1024 − 256 = 768 fusiones.
 - **Alternativas:** 512 (textos más largos en tokens), una entrada por palabra (28.113 en la Biblia).
-- **Por qué, con números de la Biblia:**
+- **Por qué, con números de la Biblia** (palabras según la regla de D2, calculadas con `scripts/corpus_stats.py`):
   - 28.113 palabras distintas, pero 12.786 aparecen una sola vez y 20.557 menos de 5 veces: un token tan
     raro no le da al modelo ejemplos suficientes. Esas palabras se escriben con varios tokens comunes.
   - Las 1024 palabras más comunes cubren el 81,9 % del texto.
@@ -66,6 +72,10 @@ en el momento en que ocurre.
   vez.
 - **Por qué:** fusionar un par que aparece una vez no acorta el texto en nada útil y agrega un token que
   el modelo nunca vuelve a ver. Con la Biblia no se espera que se active; se prueba con textos chicos.
+- **Cómo se cuenta ese "una sola vez":** con los conteos con solapamiento de D9. En "aaa" el par (a, a)
+  cuenta 2, así que BPE lo fusiona, aunque la fusión sin solapamiento (D11) sólo reemplaza una vez de
+  verdad ("aaa" pasa a "X a"). La regla de parada mira el conteo, no los reemplazos reales, y por eso es
+  coherente con D9.
 
 ### D6. Desarrollo y mediciones en la máquina local (2026-12-14)
 - **Decisión:** todo se desarrolla, entrena y mide en una laptop con RTX 4050 Laptop (6 GB), WSL2
@@ -141,6 +151,8 @@ en el momento en que ocurre.
   1.282.848 tokens (1.154.564 de entrenamiento y 128.284 de validación); 3,0719 bytes por token; la última
   fusión (token 1023) aparece 422 veces, así que la regla de parada de D5 no se activa. Los `.bin`
   decodificados con `merges.txt` reproducen `corpus.txt` byte por byte (comprobado con Python).
+- **Límites de lectura (2026-12-15, P9):** `loadMerges` y el constructor de `BpeTokenizer` rechazan más de
+  `MAX_VOCAB_SIZE - 256` fusiones y un token de más de `MAX_TOKEN_BYTES` (4096) bytes.
 
 ### D13. Motor CPU: una función por operación, con la forma de los programas del curso (2026-12-15)
 - **Decisión:** `src/model/cpu_ops.{h,cpp}` tiene una función suelta por operación (`layer_norm_sequential`,
@@ -173,6 +185,19 @@ en el momento en que ocurre.
   secuencia, historia de la convolución, ventana, caché con posiciones sin usar, puntajes de 1000 que
   desbordarían `exp`). Cambiar la ventana en uno, quitar la escala, quitar la resta del máximo, usar la
   GELU de `tanh` o la varianza con `n - 1` hace fallar los tests.
+- **Regla de nombres (2026-12-15):** hay dos estilos y cada uno dice algo. `snake_case` con el sufijo
+  `_sequential` es para los bloques que imitan una función del curso (`layer_norm_sequential`,
+  `attention_sequential`, `softmax_sequential`, `count_pairs_sequential`...): cada uno es la referencia en CPU de un
+  kernel futuro y sus parámetros también van en `snake_case` (`d_model`, `head_dim`), como en los programas del
+  curso. `camelCase` es la API de C++ propia del proyecto (`CpuEngine`, `KvCache`, `loadWeights`, `prefill`,
+  `decodeStep`, `trainBpe`, los campos como `numLayers`). Así, al ver `_sequential` se sabe que existe o existirá
+  un kernel con la misma firma.
+- **Construcciones de C++ que el curso no muestra, y por qué están:** `namespace tinyllm` (agrupa el código del proyecto y evita choques de nombres
+  con otras bibliotecas y con los programas del curso), `[[noreturn]]` (sólo en `printUsageAndExit` de las apps,
+  para que el compilador sepa que la función no vuelve), `std::istringstream` (leer una línea de `merges.txt` y
+  detectar campos de más) y `std::filesystem` (crear carpetas y medir archivos). Son comodidades de las apps y de
+  la entrada y salida: ninguna aparece dentro de las funciones `_sequential` que los kernels imitan, que usan sólo
+  bucles, punteros y `std::vector`, como el curso.
 
 ### D14. Tolerancia frente a PyTorch: 1e-3 absoluto y relativo, medida en 1,6e-5 (2026-12-15)
 - **Decisión:** el motor CPU coincide con `reference.json` si, para cada prompt, el error absoluto máximo de los
@@ -223,7 +248,8 @@ en el momento en que ocurre.
 
 ### D16. Lectura de `weights.bin`: vectores planos, tamaño exacto, errores claros (2026-12-15)
 - **Decisión:** `loadWeights` lee el encabezado (magia `TLLM`, versión 1, siete enteros), valida la
-  configuración (todo positivo y ≤ 100.000, `d_model` divisible por `n_heads`, ventana ≥ 0) y exige que el
+  configuración (todo positivo y ≤ 100.000, `d_model` divisible por `n_heads`, ventana ≥ 0, vocabulario ≤ 65.536 y
+  productos que no desborden el `int` de `cpu_ops`: ver P7) y exige que el
   tamaño del archivo sea exactamente `36 + 4 × parámetros` antes de leer un solo tensor. Cada tensor es un
   `std::vector<float>` plano (`ModelWeights`, `LayerWeights`).
 - **Alternativas:** `mmap` del archivo (sin copiar); aceptar archivos más largos o cortos con una advertencia;
@@ -444,6 +470,114 @@ en el momento en que ocurre.
 - **Verificación:** una función compilada da el mismo resultado que la original en CUDA y en CPU; la
   medición de PyTorch se repitió completa con `torch.compile` funcionando.
 
+### P5. Reusar una KV cache arrastraba la historia de la convolución de otra petición (2026-12-15)
+- **Síntoma:** un prefill sobre una caché reusada (con `length = 0` puesto a mano) daba logits distintos a los de
+  una caché nueva: la revisión midió una diferencia de 3,7 en un logit.
+- **Cómo se encontró:** revisión de código del motor, que probó reusar una caché entre dos prompts.
+- **Causa:** `prefill` sólo comprobaba `cache.length == 0`, pero `runLayers` lee `convHistory` tal como está, y
+  esa historia (las últimas `conv_width - 1` filas normalizadas) quedaba de la petición anterior. K y V no
+  molestan porque la atención sólo lee posiciones menores que `length`.
+- **Corrección:** `KvCache::reset()` (longitud 0 e historia en ceros) y `prefill` pone a cero la historia por su
+  cuenta, porque empieza una secuencia nueva. Además `runLayers` lanza un error si `length + numTokens`
+  supera la capacidad (protección barata: el decode por lotes será un llamador nuevo).
+- **Verificación:** dos tests nuevos en `tests/test_cpu_engine.cpp`: prefill A, `reset()`, prefill B es
+  exactamente igual (`==`) a prefill B con una caché nueva, y lo mismo poniendo `length = 0` a mano. El segundo
+  falló antes de la corrección (rojo) y pasa después.
+
+### P6. `CpuEngine` guarda una referencia: un temporal quedaba colgando (2026-12-15)
+- **Síntoma:** `CpuEngine engine(loadWeights(path));` compilaba y usaba memoria ya liberada.
+- **Causa:** el motor guarda `const ModelWeights&` y una referencia constante acepta un temporal.
+- **Corrección:** constructores borrados para `ModelWeights&&` y `const ModelWeights&&`: el error sale al compilar.
+- **Verificación:** los tests y las apps compilan sin cambios (todos pasan una variable); un temporal ya no compila.
+
+### P7. Configuraciones que desbordan los índices `int` o los identificadores de 16 bits (2026-12-15)
+- **Síntoma:** un `weights.bin` con `vocab_size` mayor que 65.536 o con `d_model` muy grande se aceptaba, y los
+  identificadores de token (`uint16_t`) o los índices de `cpu_ops.cpp` (`int`) se desbordaban en silencio.
+- **Causa:** `validateConfig` sólo limitaba cada dimensión a 100.000, no los productos que el código calcula.
+- **Corrección:** `validateConfig` rechaza `vocab_size > 65536` y cualquiera de `4 · d_model²`,
+  `vocab_size · d_model` y `4 · context · d_model` (contiene `n_heads · context · head_dim`, y es el
+  desplazamiento máximo de la capa oculta de un prefill completo) mayor que `INT_MAX`.
+- **Verificación:** dos tests nuevos en `tests/test_weights.cpp` (vocabulario de 65.536 pasa y de 65.537 falla;
+  tres configuraciones que desbordan fallan con "too large"; un modelo de 4096 × 1024 sigue siendo válido).
+
+### P8. La línea base de CPU era más lenta de lo necesario en la atención (2026-12-15)
+- **Síntoma:** la revisión midió que el decode bajaba de 1,89 a 1,57 ms y el prefill de 512 tokens de 887 a 628 ms
+  con otra forma del mismo cálculo, con salida idéntica byte por byte. Una línea base inflada hace parecer
+  mejor a cualquier versión en GPU.
+- **Causa:** `attention_sequential` calculaba `exp` dos veces por puntaje y, para `P·V`, recorría la matriz V con
+  la componente de salida como bucle externo (salto de `head_dim` floats entre lecturas).
+- **Corrección:** `exp(s - max)` se calcula una vez (queda en `scores`, se suma y se divide) y el bucle de `P·V`
+  tiene la posición como bucle externo y acumula en `out[i]`; cada componente suma los mismos términos en el mismo
+  orden, así que el resultado es idéntico bit a bit. Los tiempos de la revisión no se repitieron aquí: las
+  mediciones largas se hacen después.
+- **Verificación:** los errores máximos contra PyTorch de `test_cpu_engine` antes y después son los mismos
+  números en los 5 modelos y 27 prompts (capturas comparadas con `diff`), y un test nuevo en
+  `tests/test_cpu_ops.cpp` compara la función nueva con una copia de la versión anterior, con igualdad exacta, en
+  prefill, decode, ventana y puntajes dispersos.
+- **Aclaración sobre `matmul_sequential`:** recorre B por columnas y es unas 10 veces más lenta que
+  `linear_sequential`; sólo refleja `matMulOnCpu` del curso y se usa en los tests. `cpu_ops.h` lo dice y ningún
+  benchmark de `bench/` lo llama (comprobado con `grep`).
+
+### P9. Un `merges.txt` hostil podía agotar la memoria o desbordar los identificadores (2026-12-15)
+- **Síntoma:** un archivo donde cada línea usa el token anterior dos veces duplica el largo del token en cada
+  línea: 28 líneas pedían 568 MB. Y más de 16.128 líneas desbordaban los `uint16_t`.
+- **Causa:** `loadMerges` y el constructor de `BpeTokenizer` sólo verificaban que los ids existieran.
+- **Corrección:** se rechazan más de `MAX_VOCAB_SIZE - 256` fusiones y tokens de más de `MAX_TOKEN_BYTES` (4096)
+  bytes; `loadMerges` lleva el largo de cada token sin construir las cadenas.
+- **Verificación:** tests con entradas chicas en `tests/test_bpe_tokenizer.cpp` (16.128 fusiones pasan y 16.129
+  fallan; 12 duplicaciones, justo 4096 bytes, pasan y 13 fallan; el archivo de 40 duplicaciones se rechaza al leerlo).
+
+### P10. Apps: números mal leídos, tiempo sin muestreo, salida cortada y archivos parciales (2026-12-15)
+- **Síntoma:** `--tokens abc` valía 0 y `--seed -1` daba un número enorme sin avisar; el tiempo por token de
+  `generate` no incluía el muestreo; un byte 0 generado cortaba el texto impreso con `printf("%s")`;
+  `train_tokenizer` con un corpus vacío imprimía `-nan` y, si fallaba la comprobación de codificación, dejaba
+  `merges.txt` y `vocab.txt` a medio escribir.
+- **Causa:** `atoi`/`strtoul` sin comprobar el final ni el rango; el cronómetro rodeaba sólo `decodeStep`;
+  `printf` con `%s`; los archivos se escribían antes de comprobar.
+- **Corrección:** `apps/cli_numbers.h` (`strtol`/`strtoul`/`strtof` con puntero final, `errno` y rango; error de uso
+  con código 2). `generate` mide "un paso de decode más el muestreo de su token" (el primer token sale del
+  prefill y no se mide) e imprime con `fwrite` y el tamaño. `train_tokenizer` rechaza corpus de menos de 2 bytes,
+  comprueba que la codificación reproduce el entrenamiento y que `decode(encode(corpus))` es el corpus, todo antes
+  de escribir nada, y avisa si `val.bin` queda vacío.
+- **Verificación:** `tests/apps_error_paths.sh` (test de CTest `apps_error_paths`): códigos de salida y mensajes
+  para prompt vacío, pesos inexistentes, `--tokens abc`, `-3`, `5x`, `--seed -1`, `--temperature nan`, corpus
+  inexistente, vacío y de un byte, `--merges abc`, `-5` y 99999 (sin dejar archivos), una corrida válida con
+  un modelo de ceros que genera bytes 0 y deben llegar intactos, y una corrida válida de `train_tokenizer`.
+
+### P11. La comparación con PyTorch podía no ejecutarse y aun así figurar como aprobada (2026-12-15)
+- **Síntoma:** sin la carpeta `export/`, `test_cpu_engine` imprimía "SKIPPED" y terminaba con éxito; un
+  `reference.txt` truncado se leía como ceros; el modelo grande con ventana no tenía cobertura; el épsilon de
+  `layer_norm_sequential` sólo se probaba con las exportaciones.
+- **Corrección:** con `TINYLLM_REQUIRE_REFERENCES=1` un export faltante falla; si todas las comparaciones se
+  omiten, el test sale con código 77 y CTest (`SKIP_RETURN_CODE`) lo muestra como omitido, y `run_all_tests.sh`
+  imprime cuántos tests se omitieron; el lector de `reference.txt` lanza un error ante cualquier lectura mala; un test
+  nuevo compara `export/scale_1024x12_w128` (prompts de hasta 32 tokens y 4 tokens greedy; error máximo 4,3e-6);
+  un test de `layer_norm_sequential` con una fila casi constante depende de épsilon sin necesitar exportaciones.
+- **Costo:** el test del modelo grande tarda unos 15 s porque lee 617 MB de pesos desde el disco montado de WSL.
+
+### P12. `get_corpus.sh` seguía con un archivo distinto del esperado y podía dejar un `.tmp` (2026-12-15)
+- **Síntoma:** un SHA-256 distinto sólo producía un aviso y el corpus se construía igual; un fallo dejaba
+  `data/corpus.txt.tmp`.
+- **Corrección:** el script termina con código 1 salvo `ALLOW_CHECKSUM_MISMATCH=1`; un `trap` borra el archivo
+  temporal y el `.tmp` al salir.
+- **Verificación:** con un `curl` falso que entrega bytes cualquiera el script sale con 1 y no deja archivos; con
+  `ALLOW_CHECKSUM_MISMATCH=1` avisa y sigue (y falla después, porque no es un zip, sin dejar el `.tmp`).
+
+### P13. Los logs de `results/` tenían rutas personales (2026-12-15)
+- **Síntoma:** `results/torch/cuda.log` mostraba rutas con el nombre de usuario de WSL y de Windows (advertencias
+  y trazas de PyTorch).
+- **Corrección:** `scripts/sanitize_paths.sh` (filtro de `sed`: ruta del repositorio a `<repo>`, `$HOME` y
+  `/home/<usuario>` o `/mnt/<disco>/Users/<usuario>` a `~`) en la tubería de `bench_torch.sh` y `bench_ours.sh`; se
+  aplicó al `cuda.log` ya existente (7 líneas cambiadas, el resto idéntico byte por byte).
+- **Verificación:** un `grep -rn` de `/home/`, `/mnt/c/Users` y de los dos nombres de usuario sobre `results/` no encuentra nada.
+
+### P14. El entorno de Python no se podía reconstruir (2026-12-15)
+- **Síntoma:** no había lista de versiones: los resultados de PyTorch dependen de `torch` 2.11 con CUDA 12.8.
+- **Corrección:** `requirements.txt` con `torch==2.11.0+cu128`, `numpy==2.5.5` y `tokenizers==0.23.3` (las versiones
+  del entorno `~/venvs/tinyllm`, leídas con `pip freeze`; el resto de dependencias las resuelve pip) y una
+  sección del README con la instalación, el orden de los scripts y el aviso de no cargar `.pt` de origen desconocido
+  (son pickle y pueden ejecutar código).
+
 ## Experimentos realizados
 
 ### E1. ¿Cuántos pasos de entrenamiento? (2026-12-15)
@@ -473,6 +607,21 @@ en el momento en que ocurre.
   bíblico se aprendió, pero greedy entra en bucles ("á mi señor... á mi señor"), lo que motiva el muestreo
   con temperatura y top-p. Además, un prompt que termina en "los" sin espacio se continúa como "lostarán",
   porque el tokenizador aprendió "los " con espacio como un token frecuente.
+
+## Pendientes de diseño
+
+- **Estado del muestreo por petición (servidor):** `Sampler` tiene un solo generador y un solo juego de
+  parámetros; `sampleBatch` con ese estado no es reproducible por petición (el resultado de una petición
+  depende de qué otras comparten el lote y del orden), y la semilla por defecto 0 es la misma para todos. El
+  servidor necesita un `Sampler` por petición (su propio generador, parámetros y semilla) y que el lote sólo
+  reparta filas de logits.
+- **Memoria de trabajo y caché para el lote:** `runLayers` pide sus vectores temporales en cada llamada. El
+  decode por lotes necesita buffers de trabajo reservados una vez (por lote máximo) y un conjunto (pool) de
+  `KvCache` reusables con `reset()` en vez de reservar y llenar de ceros una caché por petición.
+- **Comparación greedy con casi empates para CUDA:** con otro orden de sumas, dos logits casi iguales pueden
+  intercambiar el máximo y el token greedy cambia sin que haya un error. Hace falta una función de comparación
+  que acepte un token greedy distinto sólo si la diferencia entre el primero y el segundo logit de la referencia
+  es menor que la tolerancia (D14); si la diferencia es mayor, los tokens deben ser idénticos.
 
 ## Ideas de experimentos (para la bitácora)
 - Tamaño del catálogo: 512, 1024 y 2048.
