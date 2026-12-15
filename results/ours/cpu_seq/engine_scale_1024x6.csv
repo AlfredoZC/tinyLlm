@@ -1,0 +1,9 @@
+scenario,case,mode,median,min,max,unit,runs
+prefill,scale_1024x6: prompt 32,cpu-seq,988.2190,971.5892,1026.3856,ms to first token,10
+prefill,scale_1024x6: prompt 128,cpu-seq,3950.8540,3869.5352,3977.4858,ms to first token,10
+prefill,scale_1024x6: prompt 512,cpu-seq,15912.7621,15756.5525,16161.3362,ms to first token,8
+prefill,scale_1024x6: prompt 2048,cpu-seq,67130.6213,67030.9973,67358.0370,ms to first token,3
+decode,"scale_1024x6: batch 1, context 32",cpu-seq,32.9478,31.5649,35.3868,ms/token,10
+decode,"scale_1024x6: batch 1, context 128",cpu-seq,33.3236,32.0680,35.7802,ms/token,10
+decode,"scale_1024x6: batch 1, context 512",cpu-seq,34.2526,33.9783,35.1688,ms/token,10
+decode,"scale_1024x6: batch 1, context 2048",cpu-seq,39.6183,38.9919,40.8095,ms/token,10

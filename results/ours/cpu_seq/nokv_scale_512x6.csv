@@ -1,0 +1,4 @@
+scenario,case,mode,median,min,max,unit,runs
+decode-nokv,"scale_512x6: batch 1, context 32",cpu-seq-nokv,220.6164,217.9662,227.9284,ms/token,10
+decode-nokv,"scale_512x6: batch 1, context 128",cpu-seq-nokv,901.4595,894.6395,955.8252,ms/token,10
+decode-nokv,"scale_512x6: batch 1, context 512",cpu-seq-nokv,3746.4580,3631.2373,3794.7644,ms/token,10

@@ -1,0 +1,13 @@
+== engine_scale_1024x12: load before 1.00 1.00 1.00
+model scale_1024x12: vocab 1024, d_model 1024, 12 layers, 16 heads, context 2048, window 0, 154388480 parameters
+  prefill scale_1024x12: prompt 32                             cpu-seq     median    1977.3053 ms to first token  (min 1959.5429, max 2024.0602, 10 runs)
+  prefill scale_1024x12: prompt 128                            cpu-seq     median    7854.1926 ms to first token  (min 7792.9633, max 7946.0128, 10 runs)
+  S3   prompt 512                                           cpu-seq     median   31704.0552 ms to first token  (min 31671.4814, max 31848.0699, 3 runs)
+  S3   prompt 2048                                          cpu-seq     median  135052.2814 ms to first token  (min 134764.5505, max 135264.7619, 3 runs)
+  decode scale_1024x12: batch 1, context 32                   cpu-seq     median      65.5187 ms/token  (min 63.9865, max 70.4067, 10 runs)
+  decode scale_1024x12: batch 1, context 128                  cpu-seq     median      66.3986 ms/token  (min 64.4620, max 68.6250, 10 runs)
+  decode scale_1024x12: batch 1, context 512                  cpu-seq     median      66.2575 ms/token  (min 65.4683, max 68.5735, 10 runs)
+  decode scale_1024x12: batch 1, context 2048                 cpu-seq     median      77.8379 ms/token  (min 77.1577, max 81.3454, 10 runs)
+  S2   batch 1, context 2048                                cpu-seq     median      76.0919 ms/token  (min 74.8976, max 79.2794, 10 runs)
+  S2   batch 16, context 2048: pending (batched decode is not implemented in the engine yet)
+== engine_scale_1024x12: load after 1.00 1.00 1.00

@@ -520,7 +520,9 @@ en el momento en que ocurre.
 
 ### P9. Un `merges.txt` hostil podía agotar la memoria o desbordar los identificadores (2026-12-15)
 - **Síntoma:** un archivo donde cada línea usa el token anterior dos veces duplica el largo del token en cada
-  línea: 28 líneas pedían 568 MB. Y más de 16.128 líneas desbordaban los `uint16_t`.
+  línea: 28 líneas pedían 568 MB. Además no había tope de líneas: con más de 65.280 fusiones los ids
+  (`256 + k` guardado en `uint16_t`) dan la vuelta y se repiten. El tope elegido, 16.128 fusiones (16.384
+  tokens), es el mismo que ya exigía el entrenamiento por el tamaño de la tabla de pares.
 - **Causa:** `loadMerges` y el constructor de `BpeTokenizer` sólo verificaban que los ids existieran.
 - **Corrección:** se rechazan más de `MAX_VOCAB_SIZE - 256` fusiones y tokens de más de `MAX_TOKEN_BYTES` (4096)
   bytes; `loadMerges` lleva el largo de cada token sin construir las cadenas.

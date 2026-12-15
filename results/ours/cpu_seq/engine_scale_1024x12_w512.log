@@ -1,0 +1,11 @@
+== engine_scale_1024x12_w512: load before 1.00 1.00 1.00
+model scale_1024x12_w512: vocab 1024, d_model 1024, 12 layers, 16 heads, context 2048, window 512, 154388480 parameters
+  prefill scale_1024x12_w512: prompt 32                        cpu-seq     median    1977.5993 ms to first token  (min 1967.4895, max 2023.6981, 10 runs)
+  prefill scale_1024x12_w512: prompt 128                       cpu-seq     median    7882.6342 ms to first token  (min 7841.4682, max 7945.5579, 10 runs)
+  prefill scale_1024x12_w512: prompt 512                       cpu-seq     median   31923.1553 ms to first token  (min 31785.9197, max 31970.8655, 3 runs)
+  prefill scale_1024x12_w512: prompt 2048                      cpu-seq     median  129369.1410 ms to first token  (min 128794.7608, max 129673.9427, 3 runs)
+  decode scale_1024x12_w512: batch 1, context 32              cpu-seq     median      61.2142 ms/token  (min 58.9880, max 63.2328, 10 runs)
+  decode scale_1024x12_w512: batch 1, context 128             cpu-seq     median      61.2963 ms/token  (min 59.9858, max 63.2775, 10 runs)
+  decode scale_1024x12_w512: batch 1, context 512             cpu-seq     median      64.7726 ms/token  (min 63.5735, max 69.4331, 10 runs)
+  decode scale_1024x12_w512: batch 1, context 2048            cpu-seq     median      65.8653 ms/token  (min 64.7150, max 69.8084, 10 runs)
+== engine_scale_1024x12_w512: load after 1.00 1.00 1.00
