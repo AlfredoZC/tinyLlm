@@ -263,6 +263,28 @@ en el momento en que ocurre.
   detectar errores de índices. Los modelos de escalado (hasta 150 M de parámetros) no entran en los tests
   unitarios.
 
+### D19. Entrenamiento del modelo: 1500 pasos en FP32, no los 3000 por defecto (2026-12-15)
+- **Decisión:** `scripts/train_model.sh` entrena la configuración inicial (5,08 M de parámetros) durante 1500
+  pasos de 32 × 256 tokens, en FP32, en la RTX 4050. Tarda 136 s.
+- **Alternativas:** el presupuesto por defecto de 3000 pasos; 750, 1000 o 2000 pasos; entrenamiento con
+  precisión mixta (`--amp`).
+- **Por qué:** la Biblia codificada deja 1.154.564 tokens de entrenamiento. Con 3000 pasos (24,6 M de tokens
+  vistos) el modelo la recorre unas 21 veces y la memoriza: la pérdida de validación toca su mínimo cerca
+  del paso 1000 y después sube hasta 4,75 mientras la de entrenamiento sigue bajando. El barrido de E1 dio
+  la menor pérdida de validación final con 1500 pasos (3,65, unas 10,6 pasadas por el corpus). FP32 porque el
+  modelo es chico (cada entrenamiento tarda minutos) y así no se mezclan precisiones en ningún punto.
+- **Afecta a:** los pesos de `export/trained`, las muestras de texto y el error contra PyTorch (D14 se volvió
+  a medir con este modelo).
+
+### D20. Configuraciones de escalado exportadas (2026-12-15)
+- **Decisión:** `scripts/export_scaling.sh` exporta con pesos aleatorios d_model 512, 768 y 1024 con 6 y 12
+  capas, contexto 2048, cabezas de 64 (d_model / 64 cabezas), y el modelo de 1024 × 12 con ventanas de 128
+  y 512. El mayor tiene 154,39 M de parámetros (617,6 MB de pesos en FP32).
+- **Por qué:** la velocidad no depende de que los pesos estén entrenados. Cabezas de tamaño 64 en todos, como
+  el modelo entrenado, para que lo único que cambie entre configuraciones sea el ancho y la profundidad. Cada
+  configuración se exporta una sola vez y la usan el motor (`weights.bin`) y PyTorch (`model.pt`), así que
+  los dos lados corren siempre los mismos pesos.
+
 ## Problemas
 
 ### P1. CMake no compila un `.cu` como C++ aunque se le fuerce el lenguaje (2026-12-14)
@@ -273,6 +295,53 @@ en el momento en que ocurre.
 - **Corrección:** agregar `-x c++` como opción de compilación de cada `.cu` cuando no hay CUDA.
 - **Verificación:** el test `test_cuda_compat_smoke` compila y pasa en los dos modos (emulación en CPU y
   RTX 4050).
+
+### P2. El modelo entrenado con 3000 pasos memoriza el corpus (2026-12-15)
+- **Síntoma:** en `losses.csv` la pérdida de validación baja hasta 3,68 en el paso 1000 y luego sube hasta
+  4,75 en el paso 3000, mientras la de entrenamiento baja hasta 1,27.
+- **Cómo se encontró:** leyendo la curva de pérdida al terminar el primer entrenamiento.
+- **Causa:** 3000 pasos de 32 × 256 tokens son unas 21 pasadas por 1,15 M de tokens: el modelo de 5 M de
+  parámetros alcanza a memorizar el texto de entrenamiento.
+- **Corrección:** barrido de pasos (experimento E1) y entrenamiento final con 1500 (D19).
+- **Verificación:** la pérdida de validación final baja de 4,75 a 3,65; el motor C++ sigue coincidiendo con
+  PyTorch con los pesos nuevos (error máximo 1,5e-5, 50 tokens greedy idénticos).
+
+### P3. `reference.txt` desactualizado al reemplazar un modelo exportado (2026-12-15)
+- **Síntoma:** al reemplazar `export/trained/` el test del modelo entrenado no encontraba `reference.txt`,
+  el archivo de texto que leen los tests de C++.
+- **Causa:** `export.py` escribe `reference.json`; la conversión a texto era un paso manual aparte.
+- **Corrección:** `train_model.sh` y `export_scaling.sh` llaman a `scripts/reference_to_text.py` después de
+  cada exportación. El test además detecta si `reference.txt` es más viejo que `reference.json` y lo dice.
+
+## Experimentos realizados
+
+### E1. ¿Cuántos pasos de entrenamiento? (2026-12-15)
+- **Pregunta:** con 1,15 M de tokens de entrenamiento, ¿cuántos pasos dan la menor pérdida de validación?
+  Se esperaba que 3000 (el valor por defecto) sobreentrenara, por el tamaño chico del corpus.
+- **Qué se cambió:** sólo `--steps` (750, 1000, 1500, 2000, 3000); todo lo demás fijo (configuración inicial,
+  lote 32 × 256, tasa de aprendizaje 1e-3 con calentamiento de 100 pasos y caída coseno hasta 1e-4, semilla
+  1337). Como la caída coseno se estira hasta el último paso, cada corrida es un entrenamiento completo, no
+  un corte de la de 3000.
+- **Cómo se midió:** pérdida de validación sobre 20 lotes de `val.bin` al final de cada corrida; una corrida
+  por valor, RTX 4050 Laptop.
+- **Resultado:**
+
+  | Pasos | Pasadas por el corpus | Entrenamiento | Validación | Tiempo |
+  |---|---|---|---|---|
+  | 750 | 5,3 | 3,288 | 3,820 | 67 s |
+  | 1000 | 7,1 | 2,955 | 3,669 | 92 s |
+  | 1500 | 10,6 | 2,470 | 3,655 | 136 s |
+  | 2000 | 14,2 | 2,035 | 3,870 | 182 s |
+  | 3000 | 21,3 | 1,266 | 4,747 | 268 s |
+
+  Curvas completas en `results/training/losses_steps*.csv`.
+- **Conclusión:** 1500 pasos. Entre 1000 y 1500 la diferencia es chica (0,014); a partir de 2000 el modelo
+  memoriza. La brecha entre entrenamiento y validación (2,47 contra 3,65) muestra que el límite es la
+  cantidad de texto, no el tamaño del modelo.
+- **Lo que llevó a probar después:** muestras de texto (`results/training/samples_greedy.txt`): el estilo
+  bíblico se aprendió, pero greedy entra en bucles ("á mi señor... á mi señor"), lo que motiva el muestreo
+  con temperatura y top-p. Además, un prompt que termina en "los" sin espacio se continúa como "lostarán",
+  porque el tokenizador aprendió "los " con espacio como un token frecuente.
 
 ## Ideas de experimentos (para la bitácora)
 - Tamaño del catálogo: 512, 1024 y 2048.
