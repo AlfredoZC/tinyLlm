@@ -19,7 +19,8 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 output_file="data/corpus.txt"
 source_url="https://ebible.org/Scriptures/spaRV1909_readaloud.zip"
 # Checksum of the archive used to build the corpus of this project. A different archive still
-# builds a corpus, but its numbers would not be comparable, so the script warns about it.
+# builds a corpus, but its numbers would not be comparable, so the script stops unless
+# ALLOW_CHECKSUM_MISMATCH=1 is set.
 expected_sha256="1c07130d0d3e73bf3e4cf33dba4361180ab9d4041983c17b9382a1f8ea47e565"
 
 if [[ -s "${output_file}" ]]; then
@@ -29,13 +30,20 @@ fi
 
 mkdir -p data
 archive_file="$(mktemp)"
-trap 'rm -f "${archive_file}"' EXIT
+# A failed run must not leave a half-written corpus that the "already exists" check would accept later.
+trap 'rm -f "${archive_file}" "${output_file}.tmp"' EXIT
 
 curl --fail --silent --show-error --location --retry 3 "${source_url}" -o "${archive_file}"
 
 actual_sha256="$(sha256sum "${archive_file}" | cut -d' ' -f1)"
 if [[ "${actual_sha256}" != "${expected_sha256}" ]]; then
-  echo "warning: archive checksum ${actual_sha256} differs from the expected ${expected_sha256}" >&2
+  echo "error: archive checksum ${actual_sha256} differs from the expected ${expected_sha256}" >&2
+  if [[ "${ALLOW_CHECKSUM_MISMATCH:-0}" != "1" ]]; then
+    echo "The corpus would not be the one of this project (the reported numbers would not be comparable)." >&2
+    echo "Run again with ALLOW_CHECKSUM_MISMATCH=1 to build it anyway." >&2
+    exit 1
+  fi
+  echo "warning: ALLOW_CHECKSUM_MISMATCH=1, building the corpus from a different archive" >&2
 fi
 
 python3 - "${archive_file}" "${output_file}.tmp" <<'PYTHON'

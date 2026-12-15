@@ -12,7 +12,8 @@
 # at the start and end of each run is saved with the results, together with the machine
 # description (GPU, driver, CUDA, CPU), which every results table has to report.
 #
-# Outputs: results/torch/{environment.txt,cuda.csv,cpu_threads_<n>.csv,*.log}
+# Outputs: results/torch/{environment.txt,cuda.csv,cpu_threads_<n>.csv,*.log}. The logs pass through
+# scripts/sanitize_paths.sh, so warnings and tracebacks do not carry the paths of this machine.
 #
 # Usage: scripts/bench_torch.sh [python]   (default: ~/venvs/tinyllm/bin/python)
 set -euo pipefail
@@ -71,7 +72,8 @@ run_measurement() {
   shift
   wait_for_quiet_machine
   echo "== ${name}: load before $(cut -d' ' -f1-3 /proc/loadavg)" | tee "${out_dir}/${name}.log"
-  "${python_bin}" reference/bench_torch.py "$@" --csv "${out_dir}/${name}.csv" 2>&1 | tee -a "${out_dir}/${name}.log"
+  "${python_bin}" reference/bench_torch.py "$@" --csv "${out_dir}/${name}.csv" 2>&1 \
+    | scripts/sanitize_paths.sh | tee -a "${out_dir}/${name}.log"
   echo "== ${name}: load after $(cut -d' ' -f1-3 /proc/loadavg)" | tee -a "${out_dir}/${name}.log"
 }
 

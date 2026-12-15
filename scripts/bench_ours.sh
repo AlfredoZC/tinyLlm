@@ -22,7 +22,8 @@
 # another benchmark running at the same time inflates CPU times). The load before and after each run is saved
 # in the log, together with the machine description (environment.txt).
 #
-# Outputs: results/ours/cpu_seq/{environment.txt, <group>.csv, <group>.log, all.csv}
+# Outputs: results/ours/cpu_seq/{environment.txt, <group>.csv, <group>.log, all.csv}; the logs pass through
+# scripts/sanitize_paths.sh so they do not carry the paths of this machine.
 #
 # Usage: scripts/bench_ours.sh [--plan-only]
 # Environment: BENCH_BUDGET_SECONDS (default 150), BENCH_OUT_DIR (default results/ours/cpu_seq), BENCH_ONLY (group filter).
@@ -168,7 +169,7 @@ for group in "${groups[@]}"; do
   echo "== ${name}: load before $(cut -d' ' -f1-3 /proc/loadavg)" | tee "${out_dir}/${name}.log"
   # shellcheck disable=SC2086
   "${build_dir}/${executable}" --runs "${max_runs}" --warmup "${warmup_runs}" ${arguments} "${case_runs_option[@]}" \
-      --csv "${out_dir}/${name}.csv" 2>&1 | tee -a "${out_dir}/${name}.log"
+      --csv "${out_dir}/${name}.csv" 2>&1 | scripts/sanitize_paths.sh | tee -a "${out_dir}/${name}.log"
   echo "== ${name}: load after $(cut -d' ' -f1-3 /proc/loadavg)" | tee -a "${out_dir}/${name}.log"
 done
 
