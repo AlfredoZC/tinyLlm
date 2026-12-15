@@ -610,6 +610,31 @@ en el momento en que ocurre.
   con temperatura y top-p. Además, un prompt que termina en "los" sin espacio se continúa como "lostarán",
   porque el tokenizador aprendió "los " con espacio como un token frecuente.
 
+### E2. ¿PyTorch en CPU con 16 hilos es realmente tan lento? (2026-12-15)
+- **Pregunta:** en la primera medición, PyTorch con 16 hilos tardó 213 ms por token en S1, contra 1,65 ms
+  con 1 hilo. ¿Fue ruido de otro programa o pasa siempre?
+- **Qué se cambió:** nada del código; se repitió dos veces sólo el caso de 16 hilos, con la máquina quieta
+  (carga 0,56 al empezar), separadas por un minuto.
+- **Resultado (mediana, mínimo y máximo de S1, contexto 32, ms por token):**
+
+  | Hilos | Mediana | Mínimo | Máximo |
+  |---|---|---|---|
+  | 8 | 1,77 | 1,43 | 2,30 |
+  | 16, primera | 213 | 72 | 295 |
+  | 16, repetición 1 | 17,5 | 1,7 | 29,3 |
+  | 16, repetición 2 | 72,8 | 3,0 | 162 |
+
+  El prefill de 2048 tokens (S3) no empeora con 16 hilos: unos 2,5 s, parecido a 8 hilos (2,1 s).
+  Archivos: `results/torch/cpu_threads_16.csv` y `cpu_threads_16_rerun{1,2}.csv`.
+- **Conclusión:** no fue ruido: el tiempo de un decode chico con 16 hilos es impredecible en las tres
+  corridas. El i7-13620H tiene 16 hilos lógicos (6 núcleos rápidos con 2 hilos cada uno y 4 núcleos
+  eficientes). Con 16 hilos no queda ningún núcleo libre: cuando el sistema o WSL usan uno, todos los demás
+  esperan a ese hilo en cada sincronización. Si el trabajo es poco (un token del modelo chico), esa espera
+  domina. Si el trabajo es mucho (prefill de 2048), se nota menos.
+- **Consecuencia para el proyecto:** para comparar con nuestra CPU-mt se usa la mejor cantidad de hilos de
+  cada lado, no 16 por defecto. El barrido de CPU-mt tiene que incluir 16, para mostrar el mismo efecto en
+  nuestra implementación.
+
 ## Pendientes de diseño
 
 - **Estado del muestreo por petición (servidor):** `Sampler` tiene un solo generador y un solo juego de
