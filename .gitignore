@@ -1,6 +1,7 @@
 build*/
 data/*.bin
 data/corpus.txt
+data/tokenizer/
 export/
 run*/
 *.nsys-rep

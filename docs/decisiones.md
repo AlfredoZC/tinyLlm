@@ -61,7 +61,7 @@ en el momento en que ocurre.
     experimento de tamaños lo mide.
 - **Experimento posible:** comparar 512, 1024 y 2048 (largo del corpus en tokens, pérdida del modelo).
 
-### D5. Regla de parada del entrenamiento de BPE (2026-12-14, a implementar)
+### D5. Regla de parada del entrenamiento de BPE (2026-12-14, implementada)
 - **Decisión propuesta:** detenerse antes de las 768 fusiones si el par más frecuente aparece una sola
   vez.
 - **Por qué:** fusionar un par que aparece una vez no acorta el texto en nada útil y agrega un token que
@@ -84,6 +84,63 @@ en el momento en que ocurre.
 - **Decisión:** `tests/test_framework.h` (TEST, EXPECT_EQ, EXPECT_NEAR) y CTest.
 - **Alternativas:** GoogleTest o Catch2 descargados por CMake.
 - **Por qué:** cero dependencias externas: compila igual en cualquier máquina sin descargar nada.
+
+### D9. Conteo de pares en un arreglo plano, contando las posiciones que se solapan (2026-12-14)
+- **Decisión:** en cada ronda se cuentan todas las posiciones de pares adyacentes y el resultado va a un
+  arreglo de `vocab * vocab` contadores indexado por `izquierda * vocab + derecha`. En "a a a" el par
+  (a, a) cuenta 2. El arreglo se pone en cero en cada ronda y se reutiliza (no se pide memoria de nuevo).
+- **Alternativas:** un `unordered_map` de par a contador; contar sólo los pares que no se solapan.
+- **Por qué:** el tamaño es fijo (1.048.576 entradas para 1024, 4 MB) y el resultado no depende del orden
+  en que se recorre el texto. Es el mismo histograma que se calcula en la GPU, con un contador atómico por
+  entrada. Contar cada posición es la definición más simple y se reparte entre hilos sin coordinarlos.
+- **Afecta a:** las versiones de varios hilos y de CUDA, que deben producir el mismo arreglo de conteos.
+- **Forma del código:** las tres operaciones de una ronda se escribieron con la estructura de los programas
+  secuenciales del curso (histograma, reducción de máximo, filtro) para que cada versión paralela las
+  reemplace una por una: `count_pairs_sequential`, `find_best_pair_sequential`, `merge_pair_sequential`.
+
+### D10. Desempate: gana el par más chico en orden (izquierda, derecha) (2026-12-14)
+- **Decisión:** el par elegido es el de mayor conteo; si hay empate, el de menor `izquierda` y, si también
+  empatan, el de menor `derecha`. Se implementa recorriendo el arreglo en orden de índice y reemplazando
+  sólo cuando el conteo es estrictamente mayor.
+- **Alternativas:** el par que aparece primero en el texto; el último; uno al azar.
+- **Por qué:** en una reducción paralela (hilos de CPU o GPU) no hay un orden definido en que se ven los
+  pares, así que "el primero que aparece" daría resultados distintos según la ejecución. El desempate por
+  identificadores sólo depende de los números de los pares. Es lo que permite exigir que las tres
+  versiones aprendan exactamente las mismas fusiones.
+- **Verificado con:** tests con el mismo texto en dos órdenes distintos; cambiar `>` por `>=` en el código
+  hace fallar los tests.
+
+### D11. Fusión de una pasada, sin solapamiento; codificar repite las mismas pasadas (2026-12-14)
+- **Decisión:** fusionar es una sola pasada de izquierda a derecha: al encontrar el par se escribe el token
+  nuevo y se saltan los dos originales, así que "a a a" queda [aa] a. El token nuevo es
+  `256 + índice de la fusión`. Codificar un texto nuevo aplica las fusiones aprendidas en el orden en que
+  se aprendieron, cada una como una pasada completa, con la misma función de fusión del entrenamiento.
+- **Alternativas:** fusionar de derecha a izquierda; codificar con una tabla de rangos por par (como hacen
+  otras bibliotecas), que con solapamientos podría dar otra secuencia.
+- **Por qué:** con la misma función en ambos lados, codificar el texto de entrenamiento da exactamente la
+  secuencia con la que terminó el entrenamiento (hay un test, y el programa lo verifica con la Biblia
+  antes de escribir los archivos).
+- **Costo:** codificar recorre la secuencia una vez por fusión (768 pasadas); con la Biblia tarda menos de
+  un segundo, así que no es el cuello de botella.
+
+### D12. Identificadores de 16 bits y archivos del tokenizador (2026-12-14)
+- **Decisión:** cada token es un `uint16_t` (el catálogo de 1024 cabe de sobra; el límite es 65.536). Se
+  guardan `data/tokenizer/merges.txt` (una línea por fusión, "izquierda derecha"; la línea k define el
+  token 256 + k), `data/tokenizer/vocab.txt` (id, tabulador y los bytes del token escapados para poder
+  leerlos) y `data/train.bin` / `data/val.bin` (arreglos planos de `uint16` little-endian; validación =
+  último 10 % de los tokens).
+- **Alternativas:** `uint32_t` (el doble de espacio en disco y en memoria de GPU sin necesidad); guardar el
+  catálogo en JSON o en binario.
+- **Por qué:** `merges.txt` se lee en pocas líneas de Python y basta para reconstruir todo el catálogo (sólo
+  guarda los números de los pares, no los bytes). Los `.bin` son el formato que `reference/train.py` ya
+  espera. `vocab.txt` es sólo para inspeccionar y para el informe; no se lee de vuelta.
+- **Cuidado:** un token puede ser media letra UTF-8 (el byte 195 solo). Al volver a texto se juntan los
+  bytes de todos los tokens y recién después se interpretan; decodificar token por token rompe las letras
+  con tilde.
+- **Resultado medido (Biblia, 768 fusiones, build Release, WSL2):** entrenar 3,1 s (3,09 a 3,18 s en tres corridas); codificar 0,69 s;
+  1.282.848 tokens (1.154.564 de entrenamiento y 128.284 de validación); 3,0719 bytes por token; la última
+  fusión (token 1023) aparece 422 veces, así que la regla de parada de D5 no se activa. Los `.bin`
+  decodificados con `merges.txt` reproducen `corpus.txt` byte por byte (comprobado con Python).
 
 ## Problemas
 
