@@ -285,6 +285,78 @@ en el momento en que ocurre.
   configuración se exporta una sola vez y la usan el motor (`weights.bin`) y PyTorch (`model.pt`), así que
   los dos lados corren siempre los mismos pesos.
 
+### D21. Muestreo: una función por paso, en el orden temperatura, softmax, orden, top-k, top-p, sorteo (2026-12-15)
+- **Decisión:** `src/sampling/sampler.{h,cpp}` define cada paso como una función sobre arreglos de floats con
+  su tamaño, con el estilo de `cpu_ops.h` (`softmax_sequential`, `top_k_filter_sequential`, etc.), y una clase
+  `Sampler` que las encadena para una fila de logits (`sample`) o varias (`sampleBatch`). El orden es:
+  dividir por la temperatura, softmax estable (se resta el máximo), ordenar de mayor a menor, cortar a los
+  `top_k` primeros, renormalizar, suma acumulada exclusiva, cortar el top-p, suma acumulada inclusiva y sorteo
+  por función de distribución inversa (primer puesto cuya suma acumulada supera `u * total`).
+- **Equivalencia con PyTorch:** `sample_top_p` de `reference/bench_torch.py` (S5) hace softmax, `torch.sort`
+  descendente, `cumsum`, deja un token si `cumsum - prob < 0,9` y sortea con `torch.multinomial`. Nuestro
+  `top_k = 0, top_p = 0,9` hace lo mismo: se deja el puesto `i` mientras la probabilidad de los anteriores sea
+  menor que `p`, así el token que cruza `p` se queda y el primero siempre se queda. Diferencias: PyTorch no usa
+  temperatura ni top-k (equivale a temperatura 1 y `top_k = 0`); `torch.sort` no es estable, así que con
+  probabilidades iguales el orden de PyTorch no está definido y el nuestro sí (D22); `multinomial` no
+  necesita probabilidades normalizadas y nuestro sorteo tampoco (escala `u` por el total).
+- **Top-k antes que top-p:** el top-p se mide sobre las probabilidades renormalizadas después del top-k, que es
+  el orden habitual en las bibliotecas de generación. Si sólo hay uno de los dos filtros, el resultado es el
+  de ese filtro solo.
+- **Alternativas:** una sola función que haga todo (no se puede reemplazar paso a paso por un kernel);
+  top-p antes que top-k (da otro conjunto cuando se usan juntos); aplicar la temperatura después del
+  softmax (no es lo mismo: hay que dividir los logits).
+- **Por qué:** el curso resuelve cada operación con una función secuencial que el kernel imita; cada paso del
+  muestreo tiene su equivalente (reducción de máximo y suma, scan, ordenamiento estable, filtro) y se prueba
+  por separado con números calculados a mano.
+
+### D22. Ordenar todo el vocabulario con merge sort estable; empates por id menor (2026-12-15)
+- **Decisión:** `sort_by_probability_sequential` ordena las 1024 probabilidades de mayor a menor con un merge
+  sort de abajo hacia arriba (corridas de 1, 2, 4, ... elementos, 10 pasadas) que arrastra el id del token. El
+  `merge_sequential` es el de `ec2/11_merge` con `>=` en lugar de `<=` (descendente) y, en un empate, sale
+  primero el elemento de la corrida izquierda. Como los ids entran en orden creciente, entre probabilidades
+  iguales queda primero el id menor. Un corte de top-k o de top-p que cae dentro de un grupo empatado conserva
+  los ids menores. Es la misma regla de D10 (par menor) y la de `argmax_sequential`.
+- **Alternativas:** (a) buscar el máximo `k` veces (reducción de máximo, `ec2/08_reduction`): costo `k * V`, con
+  `k = 40` son 41.000 comparaciones, pero el top-p no sabe de antemano cuántos tokens necesita y habría que
+  repetirlo hasta llegar a `p`; (b) radix sort (`ec2/12_sorting/01..04`): ordena enteros, los floats necesitan
+  una transformación de bits y 32 bits son 32 pasadas (o 8 con 4 bits por pasada) contra 10 del merge sort;
+  (c) `std::sort` (no es estable, el orden de los empates cambia con la implementación); (d) `std::stable_sort`
+  (sirve, pero oculta lo que un kernel tendría que hacer).
+- **Por qué:** con vocabulario 1024 una fila cabe en la memoria compartida de un solo bloque, y un solo
+  ordenamiento sirve para top-k y para top-p. El merge sort estable es el del curso y es el que
+  el test compara contra `std::stable_sort` en 10 tamaños con muchos empates.
+- **Costo:** el CPU ordena toda la fila aunque `top_k` sea 1; con 1024 tokens es despreciable frente a un
+  paso de decode (microsegundos contra 10 ms).
+
+### D23. Generador de números aleatorios: `std::mt19937` con conversión propia a [0, 1) (2026-12-15)
+- **Decisión:** `Sampler` usa `std::mt19937(seed)`, el generador que usa el curso (`sorting.cu`, `scan.cu`,
+  `tiny_server.cpp`), y convierte su salida de 32 bits con `uniform_from_random_bits`: los 24 bits altos por
+  2^-24, que da un float exacto en [0, 1) y nunca 1,0. Un sorteo por fila de logits, en el orden de las filas;
+  una fila greedy no consume ningún número, así que un batch da los mismos tokens que sus filas muestreadas
+  una tras otra con la misma semilla.
+- **Alternativas:** `std::uniform_real_distribution<float>` (el estándar no fija el algoritmo, así que el
+  resultado cambia entre bibliotecas, y algunas implementaciones pueden devolver 1,0 por redondeo);
+  `std::discrete_distribution` (la usa `tiny_server.cpp`, pero esconde el sorteo y no se puede reemplazar por
+  un kernel); un generador propio xorshift o Philox (lo natural para la GPU, pero no hay equivalente en el
+  curso; si la versión CUDA lo necesita se decidirá allí).
+- **Por qué:** es lo único del muestreo sin equivalente en el curso (el curso sólo genera datos de prueba); se
+  mantiene el generador conocido y se evita lo que el estándar deja sin especificar, para que una semilla dé
+  la misma secuencia en cualquier compilador.
+- **Límite:** la secuencia depende de `mt19937`, no es la de `torch.multinomial`; comparar con PyTorch se hace
+  por distribución (frecuencias), no por tokens idénticos.
+
+### D24. Casos límite del muestreo (2026-12-15)
+- **Decisión:** temperatura menor que 1e-6 (0 incluido) es greedy: `argmax_sequential`, que ante un empate
+  devuelve el id menor. `top_k = 0` o `top_k >= vocab` no filtra; `top_p >= 1` no filtra; `top_p = 0` o muy
+  chico deja sólo el mejor token (el puesto 0 nunca se corta); `top_k = 1` es greedy a cualquier temperatura.
+  Temperatura negativa, `top_k` negativo, `top_p` negativo o NaN, y `vocab_size < 1` lanzan
+  `std::invalid_argument`. Los logits NaN no se validan (el motor no los produce).
+- **Alternativas:** tratar temperatura 0 como error (obliga al llamador a distinguir greedy de muestreo);
+  otro umbral (logits de 100 divididos por 1e-6 dan 1e8, lejos de los 3e38 que admite un float, y una
+  temperatura de 1e-5 por encima del umbral se calcula bien: está probado); `top_p = 0` como error.
+- **Por qué:** `generate` usa temperatura 0 por defecto, de modo que sin opciones su salida no cambia; los
+  límites fijan lo que la versión CUDA debe reproducir.
+
 ## Problemas
 
 ### P1. CMake no compila un `.cu` como C++ aunque se le fuerce el lenguaje (2026-12-14)
