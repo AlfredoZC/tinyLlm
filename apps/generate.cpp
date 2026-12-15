@@ -1,12 +1,15 @@
-// Generates text with the sequential CPU engine (greedy: always the most probable token).
+// Generates text with the sequential CPU engine. By default it is greedy (always the most probable
+// token); --temperature, --top-k and --top-p switch to sampling.
 //
 //   generate --weights export/trained/weights.bin --merges data/tokenizer/merges.txt
 //            --prompt "En el principio" --tokens 50
+//            [--temperature 0.8] [--top-k 40] [--top-p 0.9] [--seed 1]
 //
-// Prints the prompt followed by the generated text, then the time of the prefill and the time per
-// decoded token.
+// Prints the prompt followed by the generated text, then the sampling settings, the time of the prefill
+// and the time per decoded token.
 
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
@@ -14,8 +17,8 @@
 #include <vector>
 
 #include "model/cpu_engine.h"
-#include "model/cpu_ops.h"
 #include "model/weights.h"
+#include "sampling/sampler.h"
 #include "tokenizer/bpe_tokenizer.h"
 
 namespace {
@@ -25,10 +28,18 @@ struct Options {
   std::string mergesPath = "data/tokenizer/merges.txt";
   std::string prompt = "En el principio";
   int numTokens = 50;
+  // Temperature 0 is greedy: without sampling options the output is the argmax of every step.
+  tinyllm::SamplingParams sampling = [] {
+    tinyllm::SamplingParams params;
+    params.temperature = 0.0f;
+    return params;
+  }();
 };
 
 [[noreturn]] void printUsageAndExit() {
-  std::fprintf(stderr, "usage: generate [--weights PATH] [--merges PATH] [--prompt TEXT] [--tokens COUNT]\n");
+  std::fprintf(stderr,
+               "usage: generate [--weights PATH] [--merges PATH] [--prompt TEXT] [--tokens COUNT]\n"
+               "                [--temperature T] [--top-k K] [--top-p P] [--seed N]\n");
   std::exit(2);
 }
 
@@ -48,6 +59,14 @@ Options parseOptions(int argumentCount, char** arguments) {
       options.prompt = value;
     } else if (name == "--tokens") {
       options.numTokens = std::atoi(value.c_str());
+    } else if (name == "--temperature") {
+      options.sampling.temperature = std::strtof(value.c_str(), nullptr);
+    } else if (name == "--top-k") {
+      options.sampling.topK = std::atoi(value.c_str());
+    } else if (name == "--top-p") {
+      options.sampling.topP = std::strtof(value.c_str(), nullptr);
+    } else if (name == "--seed") {
+      options.sampling.seed = static_cast<uint32_t>(std::strtoul(value.c_str(), nullptr, 10));
     } else {
       printUsageAndExit();
     }
@@ -91,6 +110,7 @@ int main(int argumentCount, char** arguments) {
       numTokens = maxTokens;
     }
 
+    tinyllm::Sampler sampler(options.sampling);  // throws on an invalid temperature, top-k or top-p
     const tinyllm::CpuEngine engine(weights);
     tinyllm::KvCache cache = engine.newCache();
 
@@ -101,7 +121,7 @@ int main(int argumentCount, char** arguments) {
     double decodeMilliseconds = 0.0;
     int decodeSteps = 0;
     for (int i = 0; i < numTokens; ++i) {
-      const int best = tinyllm::argmax_sequential(logits.data(), weights.config.vocabSize);
+      const int best = sampler.sample(logits.data(), weights.config.vocabSize);
       tokens.push_back(static_cast<tinyllm::TokenId>(best));
       if (i + 1 == numTokens) {
         break;
@@ -115,6 +135,13 @@ int main(int argumentCount, char** arguments) {
     std::printf("%s\n\n", tokenizer.decode(tokens).c_str());
     std::printf("prompt tokens:      %d\n", promptLength);
     std::printf("generated tokens:   %d\n", static_cast<int>(tokens.size()) - promptLength);
+    if (options.sampling.temperature < tinyllm::GREEDY_TEMPERATURE_THRESHOLD) {
+      std::printf("sampling:           greedy (temperature 0)\n");
+    } else {
+      std::printf("sampling:           temperature %g, top-k %d (0 = off), top-p %g (1 = off), seed %u\n",
+                  options.sampling.temperature, options.sampling.topK, options.sampling.topP,
+                  static_cast<unsigned>(options.sampling.seed));
+    }
     std::printf("prefill:            %.2f ms (%.2f ms per prompt token)\n", prefillMilliseconds,
                 prefillMilliseconds / promptLength);
     if (decodeSteps > 0) {

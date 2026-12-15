@@ -1,0 +1,18 @@
+Sampling samples from the trained model (1500 steps, validation loss 3.65), prompt "Y dijo Jehová" (3 tokens), 60 new tokens.
+Generated with the C++ CPU engine (apps/generate, src/sampling) on 2026-12-15. " / " marks a newline.
+Run from the repository root; each command prints the text and then the timing lines (not kept here).
+
+$ ./build/generate --prompt "Y dijo Jehová" --tokens 60 
+Y dijo Jehová: ¿Qué es el pueblo? Y dijo David: Ve á mi señor: Ve y ve á mi señor: Ve y ve á mi señor el rey, y á mi señor el rey á mi señor. / Y dijo David: Ve á mi señor
+generated tokens:   60
+sampling:           greedy (temperature 0)
+
+$ ./build/generate --prompt "Y dijo Jehová" --tokens 60 --temperature 0.8 --top-p 0.9 --seed 1
+Y dijo Jehová. / Y ha dicho Jehová: ¿Por qué profetiza contra mí? Y dijo Jehová: ¿Eres tú alabanzas, porque no hayáis conmigo, sino que matas para sí y de sepultura, y tus sacerdotes tienen vano? Yo 
+generated tokens:   60
+sampling:           temperature 0.8, top-k 0 (0 = off), top-p 0.9 (1 = off), seed 1
+
+$ ./build/generate --prompt "Y dijo Jehová" --tokens 60 --temperature 1 --top-k 40 --seed 1
+Y dijo Jehová: / Faraón rey de Egipcuo, Jehová te ha mandado la tierra de Israel, conforme á la palabra de Jehová que había mandado por heredad, y con peleía contra él; pero vilguna maldicia á mis sacerdotes. / Porque no habrá naz
+generated tokens:   60
+sampling:           temperature 1, top-k 40 (0 = off), top-p 1 (1 = off), seed 1
