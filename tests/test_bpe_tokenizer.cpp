@@ -323,6 +323,84 @@ TEST(train_rejects_a_vocabulary_that_does_not_fit_in_uint16) {
   EXPECT_TRUE(rejected);
 }
 
+TEST(merges_beyond_the_largest_vocabulary_are_rejected) {
+  const size_t maxMerges = tinyllm::MAX_VOCAB_SIZE - tinyllm::NUM_BYTE_TOKENS;
+  // "a a" repeated: valid merge by merge, only the count is wrong.
+  const std::vector<MergeRule> atTheLimit(maxMerges, MergeRule{kByteA, kByteA});
+  BpeTokenizer accepted(atTheLimit);
+  EXPECT_EQ(accepted.vocabSize(), tinyllm::MAX_VOCAB_SIZE);
+
+  std::vector<MergeRule> tooMany = atTheLimit;
+  tooMany.push_back(MergeRule{kByteA, kByteA});
+  bool rejected = false;
+  try {
+    BpeTokenizer tokenizer(tooMany);
+  } catch (const std::invalid_argument&) {
+    rejected = true;
+  }
+  EXPECT_TRUE(rejected);
+
+  const std::string path = temporaryFilePath("too_many_merges.txt");
+  {
+    std::ofstream output(path);
+    for (size_t i = 0; i < tooMany.size(); ++i) {
+      output << "97 97\n";
+    }
+  }
+  rejected = false;
+  try {
+    tinyllm::loadMerges(path);
+  } catch (const std::runtime_error&) {
+    rejected = true;
+  }
+  EXPECT_TRUE(rejected);
+  std::filesystem::remove(path);
+}
+
+namespace {
+
+// Merge k reuses token 256 + k - 1 on both sides, so token 256 + k has 2^(k + 1) bytes.
+std::vector<MergeRule> doublingMerges(size_t count) {
+  std::vector<MergeRule> merges;
+  for (size_t k = 0; k < count; ++k) {
+    const TokenId previous = k == 0 ? kByteA : static_cast<TokenId>(tinyllm::NUM_BYTE_TOKENS + k - 1);
+    merges.push_back(MergeRule{previous, previous});
+  }
+  return merges;
+}
+
+}  // namespace
+
+TEST(a_merged_token_longer_than_the_byte_limit_is_rejected) {
+  // 12 merges end in a token of exactly MAX_TOKEN_BYTES (4096) bytes: accepted. The 13th would give 8192.
+  const size_t lastAllowed = 12;
+  BpeTokenizer accepted(doublingMerges(lastAllowed));
+  EXPECT_EQ(accepted.tokenBytes(static_cast<TokenId>(tinyllm::NUM_BYTE_TOKENS + lastAllowed - 1)).size(),
+            tinyllm::MAX_TOKEN_BYTES);
+
+  bool rejected = false;
+  try {
+    BpeTokenizer tokenizer(doublingMerges(lastAllowed + 1));
+  } catch (const std::invalid_argument&) {
+    rejected = true;
+  }
+  EXPECT_TRUE(rejected);
+
+  // The same hostile file is refused while reading, before anyone builds the strings.
+  const std::string path = temporaryFilePath("doubling_merges.txt");
+  tinyllm::saveMerges(path, doublingMerges(lastAllowed));
+  EXPECT_EQ(tinyllm::loadMerges(path).size(), lastAllowed);
+  tinyllm::saveMerges(path, doublingMerges(40));  // would be 2^41 bytes
+  rejected = false;
+  try {
+    tinyllm::loadMerges(path);
+  } catch (const std::runtime_error&) {
+    rejected = true;
+  }
+  EXPECT_TRUE(rejected);
+  std::filesystem::remove(path);
+}
+
 int main() {
   return RUN_ALL_TESTS();
 }

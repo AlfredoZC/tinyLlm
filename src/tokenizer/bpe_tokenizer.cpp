@@ -125,6 +125,11 @@ TrainingResult trainBpe(const std::string& text, unsigned int mergeCount) {
 // ---------------------------------------------------------------------------
 
 BpeTokenizer::BpeTokenizer(std::vector<MergeRule> merges) : merges_(std::move(merges)) {
+  // Checked before anything is allocated: more merges would give ids that wrap around in 16 bits.
+  if (merges_.size() > MAX_VOCAB_SIZE - NUM_BYTE_TOKENS) {
+    throw std::invalid_argument(std::to_string(merges_.size()) + " merges exceed the maximum of " +
+                                std::to_string(MAX_VOCAB_SIZE - NUM_BYTE_TOKENS));
+  }
   bytesOfToken_.reserve(vocabSize());
   for (unsigned int byteValue = 0; byteValue < NUM_BYTE_TOKENS; ++byteValue) {
     bytesOfToken_.push_back(std::string(1, static_cast<char>(byteValue)));
@@ -134,6 +139,10 @@ BpeTokenizer::BpeTokenizer(std::vector<MergeRule> merges) : merges_(std::move(me
     const size_t newToken = NUM_BYTE_TOKENS + mergeIndex;
     if (rule.left >= newToken || rule.right >= newToken) {
       throw std::invalid_argument("merge " + std::to_string(mergeIndex) + " uses a token that does not exist yet");
+    }
+    if (bytesOfToken_[rule.left].size() + bytesOfToken_[rule.right].size() > MAX_TOKEN_BYTES) {
+      throw std::invalid_argument("merge " + std::to_string(mergeIndex) + " makes a token longer than " +
+                                  std::to_string(MAX_TOKEN_BYTES) + " bytes");
     }
     // A merged token is the concatenation of the bytes of its two halves.
     bytesOfToken_.push_back(bytesOfToken_[rule.left] + bytesOfToken_[rule.right]);
@@ -197,9 +206,14 @@ std::vector<MergeRule> loadMerges(const std::string& path) {
     throw std::runtime_error("cannot open for reading: " + path);
   }
   std::vector<MergeRule> merges;
+  std::vector<size_t> tokenBytes(NUM_BYTE_TOKENS, 1);  // length in bytes of every token so far
   std::string line;
   while (std::getline(input, line)) {
     const size_t mergeIndex = merges.size();
+    if (mergeIndex >= MAX_VOCAB_SIZE - NUM_BYTE_TOKENS) {
+      throw std::runtime_error(path + ": more than " + std::to_string(MAX_VOCAB_SIZE - NUM_BYTE_TOKENS) +
+                               " merges (token ids are 16-bit)");
+    }
     std::istringstream fields(line);
     long long left = -1;
     long long right = -1;
@@ -213,6 +227,13 @@ std::vector<MergeRule> loadMerges(const std::string& path) {
       throw std::runtime_error(path + ": line " + std::to_string(mergeIndex + 1) +
                                " uses a token that does not exist yet");
     }
+    // Reject a line that would make a huge token before the tokenizer builds its strings.
+    const size_t mergedBytes = tokenBytes[static_cast<size_t>(left)] + tokenBytes[static_cast<size_t>(right)];
+    if (mergedBytes > MAX_TOKEN_BYTES) {
+      throw std::runtime_error(path + ": line " + std::to_string(mergeIndex + 1) + " makes a token longer than " +
+                               std::to_string(MAX_TOKEN_BYTES) + " bytes");
+    }
+    tokenBytes.push_back(mergedBytes);
     merges.push_back(MergeRule{static_cast<TokenId>(left), static_cast<TokenId>(right)});
   }
   return merges;

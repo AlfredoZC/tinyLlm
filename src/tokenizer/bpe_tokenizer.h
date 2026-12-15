@@ -12,6 +12,7 @@
 //   - Training stops early when the best pair appears fewer than 2 times.
 
 #include <cstddef>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -26,6 +27,10 @@ constexpr unsigned int NUM_BYTE_TOKENS = 256;
 // Largest vocabulary accepted: the pair table has vocab * vocab entries (2^28 for 16384) and is
 // indexed with 32-bit integers, so it must stay below 2^32 entries.
 constexpr unsigned int MAX_VOCAB_SIZE = 16384;
+
+// Longest merged token accepted, in bytes. A merges file where each line reuses the previous token on
+// both sides doubles the length every line (28 lines would need 568 MB), so the length is capped.
+constexpr size_t MAX_TOKEN_BYTES = 4096;
 
 // Merge number k replaces the adjacent tokens (left, right) with token 256 + k.
 struct MergeRule {
@@ -83,7 +88,9 @@ TrainingResult trainBpe(const std::string& text, unsigned int mergeCount);
 
 class BpeTokenizer {
  public:
-  // The merges must be valid: merge k may only use token ids smaller than 256 + k.
+  // The merges must be valid: merge k may only use token ids smaller than 256 + k, there are at most
+  // MAX_VOCAB_SIZE - 256 of them (ids are 16-bit) and no token exceeds MAX_TOKEN_BYTES.
+  // Throws std::invalid_argument otherwise.
   explicit BpeTokenizer(std::vector<MergeRule> merges);
 
   const std::vector<MergeRule>& merges() const { return merges_; }
@@ -110,7 +117,8 @@ class BpeTokenizer {
 void saveMerges(const std::string& path, const std::vector<MergeRule>& merges);
 
 // Reads the file written by saveMerges. Throws std::runtime_error if it cannot be read,
-// a line is malformed, or a merge uses a token that does not exist yet.
+// a line is malformed, a merge uses a token that does not exist yet, there are more merges than
+// MAX_VOCAB_SIZE - 256, or a merged token would be longer than MAX_TOKEN_BYTES.
 std::vector<MergeRule> loadMerges(const std::string& path);
 
 // Printable form of a byte string: ASCII as is, backslash as \\, \n \r \t, any other byte as \xhh.
