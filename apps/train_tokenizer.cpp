@@ -1,0 +1,138 @@
+// Trains the byte-level BPE tokenizer on a text file (single-threaded CPU reference),
+// saves it, encodes the whole corpus and writes the train/validation token files.
+//
+//   train_tokenizer [--corpus data/corpus.txt] [--merges 768] [--out-dir data]
+//
+// Writes <out-dir>/tokenizer/merges.txt, <out-dir>/tokenizer/vocab.txt,
+// <out-dir>/train.bin and <out-dir>/val.bin.
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <exception>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "tokenizer/bpe_tokenizer.h"
+
+namespace {
+
+struct Options {
+  std::string corpusPath = "data/corpus.txt";
+  unsigned int mergeCount = 768;
+  std::string outputDirectory = "data";
+};
+
+// Fraction of the tokens kept for validation: the last 10 %.
+constexpr double VALIDATION_FRACTION = 0.10;
+
+constexpr unsigned int NUM_MERGES_TO_PRINT = 20;
+
+[[noreturn]] void printUsageAndExit() {
+  std::fprintf(stderr, "usage: train_tokenizer [--corpus PATH] [--merges COUNT] [--out-dir DIR]\n");
+  std::exit(2);
+}
+
+Options parseOptions(int argumentCount, char** arguments) {
+  Options options;
+  for (int index = 1; index < argumentCount; index += 2) {
+    const std::string name = arguments[index];
+    if (index + 1 >= argumentCount) {
+      printUsageAndExit();
+    }
+    const std::string value = arguments[index + 1];
+    if (name == "--corpus") {
+      options.corpusPath = value;
+    } else if (name == "--merges") {
+      options.mergeCount = static_cast<unsigned int>(std::strtoul(value.c_str(), nullptr, 10));
+    } else if (name == "--out-dir") {
+      options.outputDirectory = value;
+    } else {
+      printUsageAndExit();
+    }
+  }
+  return options;
+}
+
+std::string readWholeFile(const std::string& path) {
+  std::ifstream input(path, std::ios::binary);
+  if (!input) {
+    throw std::runtime_error("cannot open corpus: " + path);
+  }
+  return std::string(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+}
+
+void printFirstMerges(const tinyllm::BpeTokenizer& tokenizer) {
+  const size_t shown = std::min<size_t>(NUM_MERGES_TO_PRINT, tokenizer.merges().size());
+  std::printf("first %zu merges (token = left + right):\n", shown);
+  for (size_t mergeIndex = 0; mergeIndex < shown; ++mergeIndex) {
+    const tinyllm::MergeRule& rule = tokenizer.merges()[mergeIndex];
+    const tinyllm::TokenId token = static_cast<tinyllm::TokenId>(tinyllm::NUM_BYTE_TOKENS + mergeIndex);
+    std::printf("  %4zu: %4u + %4u -> \"%s\" + \"%s\" = \"%s\"\n", tinyllm::NUM_BYTE_TOKENS + mergeIndex,
+                static_cast<unsigned>(rule.left), static_cast<unsigned>(rule.right),
+                tinyllm::escapeBytesForDisplay(tokenizer.tokenBytes(rule.left)).c_str(),
+                tinyllm::escapeBytesForDisplay(tokenizer.tokenBytes(rule.right)).c_str(),
+                tinyllm::escapeBytesForDisplay(tokenizer.tokenBytes(token)).c_str());
+  }
+}
+
+int run(const Options& options) {
+  const std::string corpus = readWholeFile(options.corpusPath);
+  std::printf("corpus: %s, %zu bytes\n", options.corpusPath.c_str(), corpus.size());
+
+  const auto trainingStart = std::chrono::steady_clock::now();
+  const tinyllm::TrainingResult training = tinyllm::trainBpe(corpus, options.mergeCount);
+  const auto trainingMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - trainingStart).count();
+  std::printf("merges learned: %zu of %u requested\n", training.merges.size(), options.mergeCount);
+  std::printf("training time: %lld ms\n", static_cast<long long>(trainingMs));
+
+  const tinyllm::BpeTokenizer tokenizer(training.merges);
+  const std::filesystem::path tokenizerDirectory = std::filesystem::path(options.outputDirectory) / "tokenizer";
+  std::filesystem::create_directories(tokenizerDirectory);
+  tinyllm::saveMerges((tokenizerDirectory / "merges.txt").string(), tokenizer.merges());
+  tinyllm::writeVocab((tokenizerDirectory / "vocab.txt").string(), tokenizer);
+
+  // Encode with the saved merges, as any later user of the tokenizer would. It must give
+  // the same sequence training ended with; a difference means a bug, so stop.
+  const auto encodingStart = std::chrono::steady_clock::now();
+  const std::vector<tinyllm::TokenId> tokens = tokenizer.encode(corpus);
+  const auto encodingMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - encodingStart).count();
+  if (tokens != training.finalTokens) {
+    std::fprintf(stderr, "error: encoding the corpus does not reproduce the training sequence\n");
+    return 1;
+  }
+  std::printf("encoding time: %lld ms\n", static_cast<long long>(encodingMs));
+
+  const size_t validationCount = static_cast<size_t>(static_cast<double>(tokens.size()) * VALIDATION_FRACTION);
+  const size_t trainCount = tokens.size() - validationCount;
+  const std::vector<tinyllm::TokenId> trainTokens(tokens.begin(), tokens.begin() + static_cast<long>(trainCount));
+  const std::vector<tinyllm::TokenId> validationTokens(tokens.begin() + static_cast<long>(trainCount), tokens.end());
+  tinyllm::writeTokenFile((std::filesystem::path(options.outputDirectory) / "train.bin").string(), trainTokens);
+  tinyllm::writeTokenFile((std::filesystem::path(options.outputDirectory) / "val.bin").string(), validationTokens);
+
+  std::printf("tokens: %zu total, %zu train, %zu validation\n", tokens.size(), trainTokens.size(),
+              validationTokens.size());
+  std::printf("bytes per token: %.4f\n", static_cast<double>(corpus.size()) / static_cast<double>(tokens.size()));
+  printFirstMerges(tokenizer);
+  if (!training.mergeCounts.empty()) {
+    std::printf("last merge (token %zu): count %u\n", tinyllm::NUM_BYTE_TOKENS + training.merges.size() - 1,
+                static_cast<unsigned>(training.mergeCounts.back()));
+  }
+  return 0;
+}
+
+}  // namespace
+
+int main(int argumentCount, char** arguments) {
+  try {
+    return run(parseOptions(argumentCount, arguments));
+  } catch (const std::exception& error) {
+    std::fprintf(stderr, "error: %s\n", error.what());
+    return 1;
+  }
+}
