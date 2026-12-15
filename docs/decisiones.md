@@ -357,6 +357,53 @@ en el momento en que ocurre.
 - **Por qué:** `generate` usa temperatura 0 por defecto, de modo que sin opciones su salida no cambia; los
   límites fijan lo que la versión CUDA debe reproducir.
 
+### D25. Cómo se mide: mediana de 10 corridas tras calentamiento, con mínimo y máximo (2026-12-15)
+- **Decisión:** cada número es la **mediana** de 10 corridas cronometradas con `std::chrono::steady_clock`,
+  después de 3 corridas de calentamiento que se descartan; junto a la mediana se guardan el **mínimo** y el
+  **máximo** (la dispersión) y la **cantidad de corridas**. Los casos más lentos de CPU-seq (por ejemplo un
+  prefill de 2048 tokens en el modelo 1024x12, unos 160 s) usan menos corridas: `scripts/bench_ours.sh` mide cada caso
+  una vez (sonda), y si 10 corridas más 3 de calentamiento no caben en el presupuesto por caso (150 s) le
+  da `floor(presupuesto / tiempo) - 1` corridas, nunca menos de 3, y un solo calentamiento. El número de
+  corridas queda en la última columna del CSV y el total esperado se imprime antes de empezar.
+- **Qué mide cada caso:**
+  - *Tiempo hasta el primer token (prefill):* un `CpuEngine::prefill` de un prompt de L tokens con el cache
+    vacío (se pone `cache.length = 0` antes de cada corrida, sin cronometrar). No incluye muestrear.
+  - *ms por token con KV cache (decode):* el cache tiene L - 1 posiciones (un prefill sin cronometrar, hecho
+    una sola vez hasta el contexto más largo: el modelo es causal, así que las posiciones 0 a L - 2 son las
+    mismas) y se cronometra un `decodeStep` en la posición L - 1. Antes de cada corrida `cache.length` vuelve a
+    L - 1; el paso sólo sobrescribe la K y la V de esa posición. Es lo que hace el lado de PyTorch.
+  - *ms por token con muestreo (S1, S2):* el mismo paso más `Sampler::sample` con top-p 0,9 (temperatura 1).
+  - *ms por token sin KV cache:* `CpuEngine::forwardLastLogits` sobre los L tokens: sin cache hay que volver
+    a procesar toda la secuencia para sacar un token, o sea el costo de un prefill por token. Se mide sólo en
+    `trained`, `scale_512x6` y `scale_1024x12`, y con contextos de hasta 512 en los grandes.
+  - *Tokenizador (S6):* `trainBpe` sobre el corpus entero con 256, 512 y 768 fusiones (768 = vocabulario de
+    1024), y `encode` del corpus entero; el rendimiento (MB/s y tokens/s) sale de los mismos tiempos.
+- **Prompts:** tokens reales del comienzo de `data/val.bin`. El tiempo de un paso no depende de qué ids entran,
+  y PyTorch usó ids al azar; con tokens reales las corridas se parecen a lo que imprime `generate`. Los
+  modelos de prueba (`tiny_*`, vocabulario menor) toman el id módulo el vocabulario.
+- **Alternativas:** el promedio (lo arrastra una corrida perturbada por otro proceso); sólo el mínimo
+  (optimista, no repetible); 10 corridas en todos los casos (más de una hora extra por el prefill de 2048 en
+  los modelos grandes); correr el decode sin cronometrar de a muchos pasos seguidos (el contexto cambiaría en
+  cada paso).
+- **Por qué:** la mediana resiste las corridas lentas por ruido y el mínimo y el máximo muestran cuánto
+  ruido hubo; el calentamiento saca de la medición los fallos de página y la frecuencia de la CPU.
+
+### D26. Formato de los CSV de los benchmarks propios (2026-12-15)
+- **Decisión:** las mismas siete columnas que `results/torch/*.csv` (`scenario,case,mode,median,min,max,unit`)
+  más `runs`. `mode` nombra la implementación: `cpu-seq` ahora, `cpu-mt-<hilos>` y `gpu` después; el decode
+  sin cache usa `cpu-seq-nokv`. Los casos que existen en PyTorch (S1, S2, S3, S5 y S6) usan su mismo texto de
+  caso (`batch 1, context 32`, `prompt 512`, `top-p 0.9, vocab 1024, batch 64`), así que se unen por
+  `scenario,case`. Los demás casos llevan el modelo en el texto (`scale_512x6: prompt 128`) y un `scenario`
+  propio (`prefill`, `decode`, `decode-nokv`, `tokenizer`). Los CSV se escriben agregando filas (el
+  encabezado una sola vez) y `scripts/bench_ours.sh` junta todo en `results/ours/cpu_seq/all.csv`.
+- **Alternativas:** una columna `label` separada de `mode` (duplicaría `mode`); un archivo por
+  implementación sin columna de modo (no se podría concatenar); poner las corridas dentro del texto del
+  caso (impide usarlas como número).
+- **Por qué:** el que arma la tabla final necesita unir las tres implementaciones con PyTorch sin volver a
+  procesar los textos.
+- **Pendiente:** S2 con lote 16 necesita decode por lotes, que el motor todavía no tiene; el benchmark lo
+  imprime como pendiente y no escribe fila.
+
 ## Problemas
 
 ### P1. CMake no compila un `.cu` como C++ aunque se le fuerce el lenguaje (2026-12-14)

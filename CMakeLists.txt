@@ -106,6 +106,16 @@ foreach(app_source IN LISTS APP_SOURCES)
   target_link_libraries(${app_name} PRIVATE tinyllm_engine)
 endforeach()
 
+# Benchmarks: every bench/*.cpp is its own executable named after the file (bench_common.h is a header).
+# Build with -DCMAKE_BUILD_TYPE=Release before measuring (scripts/bench_ours.sh does).
+file(GLOB BENCH_SOURCES CONFIGURE_DEPENDS
+  ${PROJECT_SOURCE_DIR}/bench/*.cpp)
+foreach(bench_source IN LISTS BENCH_SOURCES)
+  get_filename_component(bench_name ${bench_source} NAME_WE)
+  add_executable(${bench_name} ${bench_source})
+  target_link_libraries(${bench_name} PRIVATE tinyllm_engine)
+endforeach()
+
 # Tests: every tests/test_*.cpp or tests/test_*.cu is its own executable and a CTest test.
 enable_testing()
 file(GLOB TEST_SOURCES CONFIGURE_DEPENDS
