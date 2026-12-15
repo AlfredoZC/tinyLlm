@@ -59,6 +59,21 @@ TEST(layer_norm_of_a_constant_row_is_beta_and_not_nan) {
   EXPECT_NEAR(y[4], 0.5f + (1.0f - 1.5f) / std::sqrt(1.25f + 1e-5f), TOLERANCE);
 }
 
+TEST(layer_norm_epsilon_matters_when_the_variance_is_tiny) {
+  // The row [0, 0.002] has mean 0.001 and variance 1e-6, the same size as eps, so the result
+  // depends on eps: y = +-0.001 / sqrt(1e-6 + eps).
+  const std::vector<float> x = {0.0f, 0.002f};
+  const std::vector<float> gamma = {1, 1};
+  const std::vector<float> beta = {0, 0};
+  std::vector<float> y(2);
+  layer_norm_sequential(x.data(), gamma.data(), beta.data(), y.data(), 1, 2, 1e-5f);
+  expectArrayNear(y, {-0.3015113f, 0.3015113f}, 1e-5f);  // 0.001 / sqrt(1.1e-5)
+  layer_norm_sequential(x.data(), gamma.data(), beta.data(), y.data(), 1, 2, 1e-12f);
+  expectArrayNear(y, {-0.9999995f, 0.9999995f}, 1e-5f);  // eps almost gone
+  layer_norm_sequential(x.data(), gamma.data(), beta.data(), y.data(), 1, 2, 0.0f);
+  expectArrayNear(y, {-1.0f, 1.0f}, 1e-4f);
+}
+
 TEST(layer_norm_in_place_equals_out_of_place) {
   std::vector<float> x = {1, 2, 0, 3, 4, 4, 9, 1};
   const std::vector<float> gamma = {1, 2, 3, 4};
@@ -328,6 +343,99 @@ TEST(attention_scores_far_apart_do_not_overflow) {
   attention_sequential(q.data(), k.data(), v.data(), out.data(), scores.data(), 2, 0, 2, 1, 1, 0);
   EXPECT_NEAR(out[0], 2.0f, TOLERANCE);
   EXPECT_NEAR(out[1], 2.0f, TOLERANCE);  // scores [1000, 500]: all the weight on token 0
+}
+
+namespace {
+
+// The first version of attention_sequential, kept as it was: exp computed twice and the P * V
+// product with the output component as the outer loop. The current version reorders the loops
+// and computes exp once; every output component still adds the same terms in the same order, so
+// the results must be bit for bit the same.
+void attention_first_version(const float* q, const float* k_cache, const float* v_cache, float* out,
+                             float* scores, int num_queries, int first_query_position, int cache_capacity,
+                             int num_heads, int head_dim, int window) {
+  const int d_model = num_heads * head_dim;
+  const float scale = 1.0f / std::sqrt(static_cast<float>(head_dim));
+  for (int row = 0; row < num_queries; ++row) {
+    const int position = first_query_position + row;
+    const int first_key = window > 0 && position - window + 1 > 0 ? position - window + 1 : 0;
+    for (int head = 0; head < num_heads; ++head) {
+      const float* query = &q[row * d_model + head * head_dim];
+      const float* keys = &k_cache[head * cache_capacity * head_dim];
+      const float* values = &v_cache[head * cache_capacity * head_dim];
+      float max_score = -INFINITY;
+      for (int col = first_key; col <= position; ++col) {
+        float dot = 0.0f;
+        for (int k = 0; k < head_dim; ++k) {
+          dot += query[k] * keys[col * head_dim + k];
+        }
+        scores[col] = scale * dot;
+        max_score = std::fmax(max_score, scores[col]);
+      }
+      float denominator = 0.0f;
+      for (int col = first_key; col <= position; ++col) {
+        denominator += std::exp(scores[col] - max_score);
+      }
+      for (int col = first_key; col <= position; ++col) {
+        scores[col] = std::exp(scores[col] - max_score) / denominator;
+      }
+      for (int i = 0; i < head_dim; ++i) {
+        float value = 0.0f;
+        for (int col = first_key; col <= position; ++col) {
+          value += scores[col] * values[col * head_dim + i];
+        }
+        out[row * d_model + head * head_dim + i] = value;
+      }
+    }
+  }
+}
+
+// Small deterministic generator in [-range, range].
+class RandomFloats {
+ public:
+  explicit RandomFloats(uint32_t seed) : state_(seed) {}
+  float next(float range) {
+    state_ = state_ * 1664525u + 1013904223u;
+    return (static_cast<float>(state_ >> 8) / static_cast<float>(1u << 24) * 2.0f - 1.0f) * range;
+  }
+
+ private:
+  uint32_t state_;
+};
+
+void expectAttentionIdenticalToFirstVersion(int num_queries, int first_query_position, int num_heads, int head_dim,
+                                            int window, float range) {
+  const int capacity = first_query_position + num_queries + 3;  // unused tail in the cache
+  const int d_model = num_heads * head_dim;
+  RandomFloats random(static_cast<uint32_t>(num_queries * 131 + first_query_position * 7 + window));
+  std::vector<float> q(static_cast<size_t>(num_queries * d_model));
+  std::vector<float> k_cache(static_cast<size_t>(num_heads * capacity * head_dim));
+  std::vector<float> v_cache(k_cache.size());
+  for (float& value : q) value = random.next(range);
+  for (float& value : k_cache) value = random.next(range);
+  for (float& value : v_cache) value = random.next(range);
+  std::vector<float> expected(q.size());
+  std::vector<float> actual(q.size());
+  std::vector<float> scores(static_cast<size_t>(capacity));
+  attention_first_version(q.data(), k_cache.data(), v_cache.data(), expected.data(), scores.data(), num_queries,
+                          first_query_position, capacity, num_heads, head_dim, window);
+  attention_sequential(q.data(), k_cache.data(), v_cache.data(), actual.data(), scores.data(), num_queries,
+                       first_query_position, capacity, num_heads, head_dim, window);
+  bool identical = true;
+  for (size_t i = 0; i < actual.size(); ++i) {
+    identical = identical && actual[i] == expected[i];
+  }
+  EXPECT_TRUE(identical);
+}
+
+}  // namespace
+
+TEST(attention_gives_exactly_the_same_numbers_as_its_first_version) {
+  expectAttentionIdenticalToFirstVersion(/*num_queries=*/17, /*first_query_position=*/0, 4, 16, 0, 1.5f);   // prefill
+  expectAttentionIdenticalToFirstVersion(17, 0, 4, 16, 5, 1.5f);                                            // prefill, window
+  expectAttentionIdenticalToFirstVersion(1, 40, 3, 8, 0, 1.5f);                                             // decode
+  expectAttentionIdenticalToFirstVersion(1, 40, 3, 8, 16, 1.5f);                                            // decode, window
+  expectAttentionIdenticalToFirstVersion(6, 25, 2, 5, 0, 4.0f);                                             // chunk after a cache, spread-out scores
 }
 
 int main() {

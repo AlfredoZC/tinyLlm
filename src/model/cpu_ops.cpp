@@ -173,21 +173,29 @@ void attention_sequential(const float* q, const float* k_cache, const float* v_c
         scores[col] = scale * dot;
         max_score = std::fmax(max_score, scores[col]);
       }
-      // D = sum of exp(S - max); subtracting the maximum keeps exp from overflowing.
+      // E = exp(S - max), computed once and kept in scores; D = sum of E. Subtracting the maximum
+      // keeps exp from overflowing.
       float denominator = 0.0f;
       for (int col = first_key; col <= position; ++col) {
-        denominator += std::exp(scores[col] - max_score);
+        scores[col] = std::exp(scores[col] - max_score);
+        denominator += scores[col];
       }
-      // P = exp(S - max) / D, then O = P * V.
+      // P = E / D.
       for (int col = first_key; col <= position; ++col) {
-        scores[col] = std::exp(scores[col] - max_score) / denominator;
+        scores[col] /= denominator;
       }
+      // O = P * V. The key position is the outer loop so that each cached V row is read along its
+      // head_dim numbers (contiguous); every output component still adds its terms in increasing
+      // position order, as a sum over col would, so the result does not change.
+      float* out_head = &out[row * d_model + head * head_dim];
       for (int i = 0; i < head_dim; ++i) {
-        float value = 0.0f;
-        for (int col = first_key; col <= position; ++col) {
-          value += scores[col] * values[col * head_dim + i];
+        out_head[i] = 0.0f;
+      }
+      for (int col = first_key; col <= position; ++col) {
+        const float probability = scores[col];
+        for (int i = 0; i < head_dim; ++i) {
+          out_head[i] += probability * values[col * head_dim + i];
         }
-        out[row * d_model + head * head_dim + i] = value;
       }
     }
   }

@@ -36,6 +36,10 @@ void layer_norm_sequential(const float* x, const float* gamma, const float* beta
                            int d_model, float eps);
 
 // C[rows, cols] = A[rows, inner] * B[inner, cols]. Same loops as the course.
+// This is NOT the CPU-seq baseline for matrix products: it reads B down its columns (stride cols),
+// which is about 10 times slower than linear_sequential, which reads the weight along its rows.
+// It only mirrors the course's matMulOnCpu and is used in the tests; the engine and every
+// benchmark of the CPU baseline go through linear_sequential.
 void matmul_sequential(const float* A, const float* B, float* C, int rows, int inner, int cols);
 
 // a[i] = row i of B (rows x cols) times c[cols]. Same loops as the course.
