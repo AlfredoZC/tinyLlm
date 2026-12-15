@@ -1,0 +1,19 @@
+== cpu_threads_8: load before 2.37 2.00 1.58
+device cpu, threads 8, torch 2.11.0+cu128
+  S1  batch 1, context 32                        eager     median     1.7730 ms/token  (min 1.4325, max 2.2986)
+  S1  batch 1, context 256                       eager     median     2.1198 ms/token  (min 1.7858, max 4.9577)
+  S2  batch 1, context 2048                      eager     median    19.5053 ms/token  (min 18.4648, max 21.0964)
+  S2  batch 16, context 2048                     eager     median   109.7218 ms/token  (min 97.5441, max 129.7687)
+  S3  prompt 512                                 eager     median   456.4770 ms to first token  (min 430.0266, max 474.1346)
+  S3  prompt 2048                                eager     median  2114.4145 ms to first token  (min 2070.8385, max 2192.1247)
+  S4  N 512, full causal                         eager     median     3.2179 ms  (min 2.8198, max 5.2228)
+  S4  N 512, window 128                          eager     median     4.8695 ms  (min 3.4174, max 5.1745)
+  S4  N 1024, full causal                        eager     median     8.9593 ms  (min 8.5164, max 12.8648)
+  S4  N 1024, window 128                         eager     median    11.5344 ms  (min 9.9986, max 13.6354)
+  S4  N 2048, full causal                        eager     median    27.5539 ms  (min 26.1193, max 30.8799)
+  S4  N 2048, window 128                         eager     median    46.7132 ms  (min 39.9651, max 50.2839)
+  S5  top-p 0.9, vocab 1024, batch 1             eager     median     0.0726 ms  (min 0.0654, max 0.0891)
+  S5  top-p 0.9, vocab 1024, batch 64            eager     median     2.4109 ms  (min 2.2832, max 2.5648)
+  S7  16 clients, prompt 64, 64 new tokens       eager     median  3668.8304 tokens/s  (min 3352.5154, max 3848.5501)
+wrote results/torch/cpu_threads_8.csv
+== cpu_threads_8: load after 5.59 3.18 2.04

@@ -313,6 +313,18 @@ en el momento en que ocurre.
 - **Corrección:** `train_model.sh` y `export_scaling.sh` llaman a `scripts/reference_to_text.py` después de
   cada exportación. El test además detecta si `reference.txt` es más viejo que `reference.json` y lo dice.
 
+### P4. `torch.compile` no funciona: falta `Python.h` (2026-12-15)
+- **Síntoma:** al medir PyTorch, cada intento de `torch.compile` imprime
+  `cuda_utils.c:7:10: fatal error: Python.h: No such file or directory`, y la columna Torch-compiled del
+  marcador quedaría vacía.
+- **Causa:** Triton, el generador de código de `torch.compile`, compila un archivo C que incluye `Python.h`,
+  que viene en el paquete `python3.12-dev`; no estaba instalado y no había permisos de administrador.
+- **Corrección:** `scripts/fetch_python_headers.sh` descarga los paquetes de la misma versión con
+  `apt-get download` y los descomprime en una carpeta del usuario; `scripts/bench_torch.sh` los pasa al
+  compilador con `CPATH`.
+- **Verificación:** una función compilada da el mismo resultado que la original en CUDA y en CPU; la
+  medición de PyTorch se repitió completa con `torch.compile` funcionando.
+
 ## Experimentos realizados
 
 ### E1. ¿Cuántos pasos de entrenamiento? (2026-12-15)

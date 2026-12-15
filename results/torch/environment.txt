@@ -1,0 +1,7 @@
+date: 2026-12-15T00:37:08-04:00
+gpu: NVIDIA GeForce RTX 4050 Laptop GPU, 576.80, 6141 MiB
+cuda (driver max): 12.9
+torch: 2.11.0+cu128 | cuda runtime: 12.8
+cpu: 13th Gen Intel(R) Core(TM) i7-13620H
+logical cpus: 16
+os: WSL2 6.6.87.2-microsoft-standard-WSL2

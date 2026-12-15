@@ -1,0 +1,16 @@
+scenario,case,mode,median,min,max,unit
+S1,"batch 1, context 32",eager,1.6537,1.5950,1.7743,ms/token
+S1,"batch 1, context 256",eager,1.8049,1.7229,1.9837,ms/token
+S2,"batch 1, context 2048",eager,30.1895,29.1368,32.2549,ms/token
+S2,"batch 16, context 2048",eager,233.2431,228.4595,334.0654,ms/token
+S3,prompt 512,eager,1382.2256,1296.3461,1474.6366,ms to first token
+S3,prompt 2048,eager,7197.8055,7027.9537,7333.3069,ms to first token
+S4,"N 512, full causal",eager,10.0417,9.8155,10.7132,ms
+S4,"N 512, window 128",eager,10.1575,10.0151,10.4712,ms
+S4,"N 1024, full causal",eager,28.8329,28.5813,29.8457,ms
+S4,"N 1024, window 128",eager,37.5218,36.3186,44.6444,ms
+S4,"N 2048, full causal",eager,88.2869,85.7076,90.6282,ms
+S4,"N 2048, window 128",eager,148.0022,144.6499,152.0681,ms
+S5,"top-p 0.9, vocab 1024, batch 1",eager,0.0551,0.0529,0.0626,ms
+S5,"top-p 0.9, vocab 1024, batch 64",eager,3.2042,3.0968,5.1295,ms
+S7,"16 clients, prompt 64, 64 new tokens",eager,2209.7220,2166.5432,2291.5186,tokens/s
