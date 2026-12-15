@@ -1,5 +1,6 @@
 #include "model/cpu_engine.h"
 
+#include <algorithm>
 #include <stdexcept>
 #include <string>
 
@@ -27,6 +28,13 @@ void applyLinear(const float* x, const std::vector<float>& weight, const std::ve
 size_t kvCacheBytes(const ModelConfig& config, int capacity) {
   return 2 * static_cast<size_t>(config.numLayers) * static_cast<size_t>(config.numHeads) *
          static_cast<size_t>(capacity) * static_cast<size_t>(config.headDim()) * sizeof(float);
+}
+
+void KvCache::reset() {
+  length = 0;
+  for (std::vector<float>& history : convHistory) {
+    std::fill(history.begin(), history.end(), 0.0f);
+  }
 }
 
 size_t KvCache::sizeInBytes() const {
@@ -89,6 +97,10 @@ void CpuEngine::runLayers(std::vector<float>& x, int numTokens, KvCache& cache) 
   const ModelConfig& config = weights_.config;
   const int d_model = config.dModel;
   const int head_dim = config.headDim();
+  if (cache.length + numTokens > cache.capacity) {
+    throw std::runtime_error("the KV cache of " + std::to_string(cache.capacity) + " positions cannot take " +
+                             std::to_string(numTokens) + " more tokens after " + std::to_string(cache.length));
+  }
   const int first_position = cache.length;
   const size_t rowsOfModel = static_cast<size_t>(numTokens) * static_cast<size_t>(d_model);
 
@@ -198,6 +210,11 @@ std::vector<float> CpuEngine::prefill(const std::vector<uint16_t>& prompt, KvCac
   if (numTokens > cache.capacity) {
     throw std::invalid_argument("the prompt of " + std::to_string(numTokens) + " tokens does not fit in a cache of " +
                                 std::to_string(cache.capacity) + " positions");
+  }
+  // A new sequence starts here, so the convolution has no history. A cache reused after setting
+  // length = 0 by hand would otherwise carry the previous request into this one.
+  for (std::vector<float>& history : cache.convHistory) {
+    std::fill(history.begin(), history.end(), 0.0f);
   }
   std::vector<float> x(static_cast<size_t>(numTokens) * static_cast<size_t>(config.dModel));
   embedding_lookup_sequential(weights_.tokEmb.data(), weights_.posEmb.data(), prompt.data(), numTokens, 0,

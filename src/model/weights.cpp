@@ -1,5 +1,6 @@
 #include "model/weights.h"
 
+#include <climits>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -15,6 +16,9 @@ constexpr uint32_t WEIGHTS_VERSION = 1;
 // Upper bound for every dimension: keeps the parameter count of countParameters far below 2^64,
 // so the file size check cannot overflow on a corrupt header.
 constexpr int MAX_DIMENSION = 100000;
+
+// Token ids are uint16_t, so a vocabulary has at most 65536 tokens (ids 0 ... 65535).
+constexpr int MAX_TOKEN_ID_COUNT = 65536;
 
 void readExactly(std::FILE* file, void* destination, size_t bytes, const std::string& path, const char* what) {
   if (std::fread(destination, 1, bytes, file) != bytes) {
@@ -64,6 +68,27 @@ void validateConfig(const ModelConfig& config) {
   if (config.dModel % config.numHeads != 0) {
     throw std::runtime_error("invalid config: d_model = " + std::to_string(config.dModel) +
                              " is not divisible by n_heads = " + std::to_string(config.numHeads));
+  }
+  // Token ids are stored as uint16_t (embedding table, token files, sampler output).
+  if (config.vocabSize > MAX_TOKEN_ID_COUNT) {
+    throw std::runtime_error("invalid config: vocab_size = " + std::to_string(config.vocabSize) +
+                             " does not fit in 16-bit token ids (maximum " + std::to_string(MAX_TOKEN_ID_COUNT) + ")");
+  }
+  // cpu_ops.cpp indexes its arrays with int. These are the largest offsets it computes: the fc1/fc2
+  // weights (4 * d_model^2), the embedding table (vocab * d_model), and the activations of the hidden
+  // layer for a whole context (context * 4 * d_model; it contains n_heads * context * head_dim of the KV cache).
+  const long long d = config.dModel;
+  const struct {
+    const char* name;
+    long long value;
+  } products[] = {{"4 * d_model * d_model", 4 * d * d},
+                  {"vocab_size * d_model", static_cast<long long>(config.vocabSize) * d},
+                  {"4 * context * d_model", 4LL * config.context * d}};
+  for (const auto& product : products) {
+    if (product.value > INT_MAX) {
+      throw std::runtime_error(std::string("invalid config: ") + product.name + " = " + std::to_string(product.value) +
+                               " is too large (the operations index with int, maximum " + std::to_string(INT_MAX) + ")");
+    }
   }
 }
 

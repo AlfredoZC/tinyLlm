@@ -42,7 +42,8 @@ size_t countParameters(const ModelConfig& config);
 
 // Throws std::runtime_error with a message naming the problem if the config is not usable
 // (non-positive sizes, d_model not divisible by n_heads, negative window, or sizes so large
-// that the file size would overflow).
+// that the file size would overflow, a vocabulary beyond 16-bit token ids, or products that overflow
+// the int indexing of cpu_ops).
 void validateConfig(const ModelConfig& config);
 
 // Reads and checks weights.bin. Throws std::runtime_error if the file cannot be opened, the magic

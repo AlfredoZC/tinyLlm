@@ -30,6 +30,10 @@ struct KvCache {
   std::vector<std::vector<float>> values;       // per layer: [numHeads][capacity][headDim]
   std::vector<std::vector<float>> convHistory;  // per layer: [convWidth - 1][dModel], oldest first
 
+  // Forgets the sequence so the cache can serve another request: length = 0 and the convolution
+  // history filled with zeros. K and V need no clearing: attention reads only positions below length.
+  void reset();
+
   // Bytes used by this cache (keys, values and convolution history).
   size_t sizeInBytes() const;
 };
@@ -39,8 +43,11 @@ size_t kvCacheBytes(const ModelConfig& config, int capacity);
 
 class CpuEngine {
  public:
-  // The weights must outlive the engine.
+  // The weights must outlive the engine (hence the deleted rvalue overload below).
   explicit CpuEngine(const ModelWeights& weights);
+  // The engine keeps a reference: a temporary would be destroyed before the first call.
+  explicit CpuEngine(ModelWeights&&) = delete;
+  explicit CpuEngine(const ModelWeights&&) = delete;
 
   const ModelConfig& config() const { return weights_.config; }
 

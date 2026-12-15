@@ -146,6 +146,57 @@ TEST(inconsistent_configs_are_rejected_before_reading_any_tensor) {
   }
 }
 
+namespace {
+
+// True if validateConfig throws std::runtime_error whose message contains the given word.
+bool configFailsWith(const ModelConfig& config, const std::string& word) {
+  try {
+    validateConfig(config);
+  } catch (const std::runtime_error& error) {
+    return std::string(error.what()).find(word) != std::string::npos;
+  }
+  return false;
+}
+
+}  // namespace
+
+TEST(a_vocabulary_larger_than_the_16_bit_token_ids_is_rejected) {
+  ModelConfig config = smallConfig();
+  config.vocabSize = 65536;  // ids 0..65535 still fit in a uint16_t
+  validateConfig(config);
+  config.vocabSize = 65537;
+  EXPECT_TRUE(configFailsWith(config, "vocab_size"));
+}
+
+TEST(sizes_that_overflow_the_int_indexing_of_the_cpu_operations_are_rejected) {
+  // Each dimension is within its own limit, but a product that cpu_ops.cpp computes in an int is not.
+  ModelConfig config = smallConfig();
+  config.dModel = 23171;  // 4 * d_model * d_model = 2,147,6 million > INT_MAX (fc1 / fc2 weight)
+  config.numHeads = 1;
+  EXPECT_TRUE(configFailsWith(config, "too large"));
+
+  config = smallConfig();
+  config.dModel = 16384;  // the fc1 weight (1,073 million) fits, but 4 * context * d_model does not
+  config.numHeads = 16;
+  config.context = 100000;
+  EXPECT_TRUE(configFailsWith(config, "too large"));
+
+  config = smallConfig();
+  config.vocabSize = 65536;  // vocab * d_model = 2,147,483,648 = INT_MAX + 1
+  config.dModel = 32768;
+  config.numHeads = 1;
+  config.context = 1;
+  EXPECT_TRUE(configFailsWith(config, "too large"));
+
+  // A model of the size the project exports stays valid.
+  config = smallConfig();
+  config.vocabSize = 4096;
+  config.dModel = 1024;
+  config.numHeads = 16;
+  config.context = 1024;
+  validateConfig(config);
+}
+
 int main() {
   return RUN_ALL_TESTS();
 }

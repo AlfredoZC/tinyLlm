@@ -130,3 +130,16 @@ foreach(test_source IN LISTS TEST_SOURCES)
   # Run from the repository root so tests find export/ and data/ with relative paths.
   add_test(NAME ${test_name} COMMAND ${test_name} WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 endforeach()
+
+# test_cpu_engine exits with 77 when every PyTorch comparison was skipped (no export/ files):
+# CTest then lists it as skipped instead of passed. TINYLLM_REQUIRE_REFERENCES=1 turns that into a failure.
+set_tests_properties(test_cpu_engine PROPERTIES SKIP_RETURN_CODE 77)
+
+# Error paths of the apps (exit codes and messages for bad input). It needs bash, like the scripts of the project.
+find_program(BASH_PROGRAM bash)
+if(BASH_PROGRAM)
+  add_test(NAME apps_error_paths
+    COMMAND ${BASH_PROGRAM} ${PROJECT_SOURCE_DIR}/tests/apps_error_paths.sh
+            $<TARGET_FILE:generate> $<TARGET_FILE:train_tokenizer>
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+endif()

@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 
+#include "cli_numbers.h"
 #include "tokenizer/bpe_tokenizer.h"
 
 namespace {
@@ -32,6 +33,9 @@ struct Options {
 constexpr double VALIDATION_FRACTION = 0.10;
 
 constexpr unsigned int NUM_MERGES_TO_PRINT = 20;
+
+// A corpus needs at least one pair of bytes to learn anything.
+constexpr size_t MIN_CORPUS_BYTES = 2;
 
 [[noreturn]] void printUsageAndExit() {
   std::fprintf(stderr, "usage: train_tokenizer [--corpus PATH] [--merges COUNT] [--out-dir DIR]\n");
@@ -49,7 +53,7 @@ Options parseOptions(int argumentCount, char** arguments) {
     if (name == "--corpus") {
       options.corpusPath = value;
     } else if (name == "--merges") {
-      options.mergeCount = static_cast<unsigned int>(std::strtoul(value.c_str(), nullptr, 10));
+      options.mergeCount = cli::parseUnsigned(name, value, tinyllm::MAX_VOCAB_SIZE - tinyllm::NUM_BYTE_TOKENS);
     } else if (name == "--out-dir") {
       options.outputDirectory = value;
     } else {
@@ -84,6 +88,11 @@ void printFirstMerges(const tinyllm::BpeTokenizer& tokenizer) {
 int run(const Options& options) {
   const std::string corpus = readWholeFile(options.corpusPath);
   std::printf("corpus: %s, %zu bytes\n", options.corpusPath.c_str(), corpus.size());
+  if (corpus.size() < MIN_CORPUS_BYTES) {
+    std::fprintf(stderr, "error: the corpus has %zu bytes; at least %zu are needed to count a pair of bytes\n",
+                 corpus.size(), MIN_CORPUS_BYTES);
+    return 1;
+  }
 
   const auto trainingStart = std::chrono::steady_clock::now();
   const tinyllm::TrainingResult training = tinyllm::trainBpe(corpus, options.mergeCount);
@@ -92,13 +101,10 @@ int run(const Options& options) {
   std::printf("training time: %lld ms\n", static_cast<long long>(trainingMs));
 
   const tinyllm::BpeTokenizer tokenizer(training.merges);
-  const std::filesystem::path tokenizerDirectory = std::filesystem::path(options.outputDirectory) / "tokenizer";
-  std::filesystem::create_directories(tokenizerDirectory);
-  tinyllm::saveMerges((tokenizerDirectory / "merges.txt").string(), tokenizer.merges());
-  tinyllm::writeVocab((tokenizerDirectory / "vocab.txt").string(), tokenizer);
 
-  // Encode with the saved merges, as any later user of the tokenizer would. It must give
-  // the same sequence training ended with; a difference means a bug, so stop.
+  // Encode with the merges as any later user of the tokenizer would. Two checks run before any file
+  // is written, so a failure leaves no partial output: the encoding must be the sequence training
+  // ended with, and decoding it must give back every byte of the corpus.
   const auto encodingStart = std::chrono::steady_clock::now();
   const std::vector<tinyllm::TokenId> tokens = tokenizer.encode(corpus);
   const auto encodingMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - encodingStart).count();
@@ -106,12 +112,25 @@ int run(const Options& options) {
     std::fprintf(stderr, "error: encoding the corpus does not reproduce the training sequence\n");
     return 1;
   }
-  std::printf("encoding time: %lld ms\n", static_cast<long long>(encodingMs));
+  if (tokenizer.decode(tokens) != corpus) {
+    std::fprintf(stderr, "error: decoding the encoded corpus does not give back the original bytes\n");
+    return 1;
+  }
+  std::printf("encoding time: %lld ms (round trip decode(encode(corpus)) == corpus: ok)\n",
+              static_cast<long long>(encodingMs));
 
   const size_t validationCount = static_cast<size_t>(static_cast<double>(tokens.size()) * VALIDATION_FRACTION);
   const size_t trainCount = tokens.size() - validationCount;
+  if (validationCount == 0) {
+    std::fprintf(stderr, "warning: the corpus has only %zu tokens, so val.bin will be empty\n", tokens.size());
+  }
   const std::vector<tinyllm::TokenId> trainTokens(tokens.begin(), tokens.begin() + static_cast<long>(trainCount));
   const std::vector<tinyllm::TokenId> validationTokens(tokens.begin() + static_cast<long>(trainCount), tokens.end());
+
+  const std::filesystem::path tokenizerDirectory = std::filesystem::path(options.outputDirectory) / "tokenizer";
+  std::filesystem::create_directories(tokenizerDirectory);
+  tinyllm::saveMerges((tokenizerDirectory / "merges.txt").string(), tokenizer.merges());
+  tinyllm::writeVocab((tokenizerDirectory / "vocab.txt").string(), tokenizer);
   tinyllm::writeTokenFile((std::filesystem::path(options.outputDirectory) / "train.bin").string(), trainTokens);
   tinyllm::writeTokenFile((std::filesystem::path(options.outputDirectory) / "val.bin").string(), validationTokens);
 
@@ -131,6 +150,9 @@ int run(const Options& options) {
 int main(int argumentCount, char** arguments) {
   try {
     return run(parseOptions(argumentCount, arguments));
+  } catch (const cli::UsageError& error) {
+    std::fprintf(stderr, "error: %s\n", error.what());
+    printUsageAndExit();
   } catch (const std::exception& error) {
     std::fprintf(stderr, "error: %s\n", error.what());
     return 1;

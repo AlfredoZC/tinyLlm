@@ -6,7 +6,7 @@
 //            [--temperature 0.8] [--top-k 40] [--top-p 0.9] [--seed 1]
 //
 // Prints the prompt followed by the generated text, then the sampling settings, the time of the prefill
-// and the time per decoded token.
+// and the time per generated token after the first (one decode step plus its sampling).
 
 #include <chrono>
 #include <cstdint>
@@ -16,6 +16,7 @@
 #include <string>
 #include <vector>
 
+#include "cli_numbers.h"
 #include "model/cpu_engine.h"
 #include "model/weights.h"
 #include "sampling/sampler.h"
@@ -35,6 +36,11 @@ struct Options {
     return params;
   }();
 };
+
+// Bounds for the numbers of the command line; the sampler and the context check the rest.
+constexpr long MAX_NEW_TOKENS = 1000000;
+constexpr long MAX_TOP_K = 1000000;
+constexpr float MAX_SAMPLING_NUMBER = 1e6f;
 
 [[noreturn]] void printUsageAndExit() {
   std::fprintf(stderr,
@@ -58,15 +64,15 @@ Options parseOptions(int argumentCount, char** arguments) {
     } else if (name == "--prompt") {
       options.prompt = value;
     } else if (name == "--tokens") {
-      options.numTokens = std::atoi(value.c_str());
+      options.numTokens = static_cast<int>(cli::parseInteger(name, value, 1, MAX_NEW_TOKENS));
     } else if (name == "--temperature") {
-      options.sampling.temperature = std::strtof(value.c_str(), nullptr);
+      options.sampling.temperature = cli::parseFloat(name, value, 0.0f, MAX_SAMPLING_NUMBER);
     } else if (name == "--top-k") {
-      options.sampling.topK = std::atoi(value.c_str());
+      options.sampling.topK = static_cast<int>(cli::parseInteger(name, value, 0, MAX_TOP_K));
     } else if (name == "--top-p") {
-      options.sampling.topP = std::strtof(value.c_str(), nullptr);
+      options.sampling.topP = cli::parseFloat(name, value, 0.0f, MAX_SAMPLING_NUMBER);
     } else if (name == "--seed") {
-      options.sampling.seed = static_cast<uint32_t>(std::strtoul(value.c_str(), nullptr, 10));
+      options.sampling.seed = cli::parseUnsigned(name, value, UINT32_MAX);
     } else {
       printUsageAndExit();
     }
@@ -118,21 +124,26 @@ int main(int argumentCount, char** arguments) {
     std::vector<float> logits = engine.prefill(tokens, cache);
     const double prefillMilliseconds = millisecondsSince(prefillStart);
 
+    // The first token comes from the prefill logits (its sampling is not timed: it belongs to the
+    // first token, not to the decode phase). Every later token is one decode step plus the sampling
+    // of its logits, and that whole pair is what the time per token measures.
+    tokens.push_back(static_cast<tinyllm::TokenId>(sampler.sample(logits.data(), weights.config.vocabSize)));
     double decodeMilliseconds = 0.0;
     int decodeSteps = 0;
-    for (int i = 0; i < numTokens; ++i) {
-      const int best = sampler.sample(logits.data(), weights.config.vocabSize);
-      tokens.push_back(static_cast<tinyllm::TokenId>(best));
-      if (i + 1 == numTokens) {
-        break;
-      }
+    for (int i = 1; i < numTokens; ++i) {
       const auto stepStart = std::chrono::steady_clock::now();
-      logits = engine.decodeStep(static_cast<uint16_t>(best), cache);
+      logits = engine.decodeStep(tokens.back(), cache);
+      const int next = sampler.sample(logits.data(), weights.config.vocabSize);
       decodeMilliseconds += millisecondsSince(stepStart);
+      tokens.push_back(static_cast<tinyllm::TokenId>(next));
       ++decodeSteps;
     }
 
-    std::printf("%s\n\n", tokenizer.decode(tokens).c_str());
+    // fwrite with the size: the text may hold a 0 byte (the model can generate one), which would
+    // cut printf("%s") short.
+    const std::string text = tokenizer.decode(tokens);
+    std::fwrite(text.data(), 1, text.size(), stdout);
+    std::printf("\n\n");
     std::printf("prompt tokens:      %d\n", promptLength);
     std::printf("generated tokens:   %d\n", static_cast<int>(tokens.size()) - promptLength);
     if (options.sampling.temperature < tinyllm::GREEDY_TEMPERATURE_THRESHOLD) {
@@ -150,6 +161,9 @@ int main(int argumentCount, char** arguments) {
     }
     std::printf("KV cache:           %.2f MiB\n", static_cast<double>(cache.sizeInBytes()) / (1024.0 * 1024.0));
     return 0;
+  } catch (const cli::UsageError& error) {
+    std::fprintf(stderr, "error: %s\n", error.what());
+    printUsageAndExit();
   } catch (const std::exception& error) {
     std::fprintf(stderr, "error: %s\n", error.what());
     return 1;

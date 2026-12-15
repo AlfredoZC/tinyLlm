@@ -1,13 +1,16 @@
 // CPU engine tests.
 //  1. Self-consistency with random weights built here (always run): the cache paths (prefill,
 //     decode step, greedy generation) must give the same logits as the forward pass without cache.
-//  2. Comparison with PyTorch (runs when the export files exist, see scripts/export_references.sh):
+//  2. Comparison with PyTorch (runs when the export files exist, see scripts/export_references.sh;
+//     with TINYLLM_REQUIRE_REFERENCES=1 a missing export fails the test, and when every comparison is
+//     skipped the test exits with code 77 so CTest reports it as skipped):
 //     for every reference prompt, the logits of the last position and the greedy tokens.
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
@@ -263,6 +266,42 @@ TEST(invalid_inputs_are_rejected) {
   EXPECT_TRUE(threw);
 }
 
+TEST(a_reset_cache_gives_the_same_prefill_as_a_new_cache) {
+  const ModelConfig config = smallConfig(0);
+  const ModelWeights weights = makeRandomWeights(config, 31);
+  const CpuEngine engine(weights);
+  const std::vector<uint16_t> promptA = someTokens(9, config.vocabSize);
+  const std::vector<uint16_t> promptB = {5, 1, 20, 8, 3};
+
+  KvCache fresh = engine.newCache();
+  const std::vector<float> expected = engine.prefill(promptB, fresh);
+
+  KvCache reused = engine.newCache();
+  engine.prefill(promptA, reused);
+  reused.reset();
+  EXPECT_EQ(reused.length, 0);
+  // exact equality: the same arithmetic on the same inputs
+  EXPECT_TRUE(engine.prefill(promptB, reused) == expected);
+  EXPECT_TRUE(reused.convHistory == fresh.convHistory);
+}
+
+TEST(prefill_ignores_the_convolution_history_left_by_a_previous_request) {
+  // Setting length = 0 by hand (without reset) must not let the previous request's convolution
+  // history reach the new one: prefill starts the sequence, so its history is zero.
+  const ModelConfig config = smallConfig(0);
+  const ModelWeights weights = makeRandomWeights(config, 31);
+  const CpuEngine engine(weights);
+  const std::vector<uint16_t> promptB = {5, 1, 20, 8, 3};
+
+  KvCache fresh = engine.newCache();
+  const std::vector<float> expected = engine.prefill(promptB, fresh);
+
+  KvCache reused = engine.newCache();
+  engine.prefill(someTokens(9, config.vocabSize), reused);
+  reused.length = 0;
+  EXPECT_TRUE(engine.prefill(promptB, reused) == expected);
+}
+
 TEST(kv_cache_memory_follows_the_formula) {
   const ModelConfig initial;  // vocab 1024, d_model 256, 6 layers, 4 heads, context 256, conv 4
   // 2 (K and V) * 6 layers * 256 positions * 256 numbers * 4 bytes = 3 MiB
@@ -296,6 +335,15 @@ struct Reference {
   std::vector<ReferenceEntry> entries;
 };
 
+// Reads one value and stops at the first bad read: a truncated or hand-edited file would otherwise
+// leave zeros in the logits and fail much later with a confusing number.
+template <typename Value>
+void readValue(std::ifstream& input, Value& value, const std::string& path, const char* what) {
+  if (!(input >> value)) {
+    throw std::runtime_error(path + ": cannot read " + what);
+  }
+}
+
 Reference readReference(const std::string& path) {
   std::ifstream input(path);
   if (!input) {
@@ -305,36 +353,40 @@ Reference readReference(const std::string& path) {
   std::string word;
   ModelConfig& c = reference.config;
   size_t numEntries = 0;
-  input >> word >> c.vocabSize >> c.dModel >> c.numLayers >> c.numHeads >> c.context >> c.convWidth >> c.window;
+  readValue(input, word, path, "the config line");
   if (word != "config") {
     throw std::runtime_error(path + ": expected 'config'");
   }
-  input >> word >> numEntries;
+  for (int* field : {&c.vocabSize, &c.dModel, &c.numLayers, &c.numHeads, &c.context, &c.convWidth, &c.window}) {
+    readValue(input, *field, path, "the config numbers");
+  }
+  readValue(input, word, path, "the entries line");
+  readValue(input, numEntries, path, "the number of entries");
   for (size_t i = 0; i < numEntries; ++i) {
     ReferenceEntry entry;
     size_t count = 0;
-    input >> word >> count;
+    readValue(input, word, path, "a prompt line");
+    readValue(input, count, path, "a prompt length");
     for (size_t k = 0; k < count; ++k) {
       unsigned int id = 0;
-      input >> id;
+      readValue(input, id, path, "a prompt token");
       entry.prompt.push_back(static_cast<uint16_t>(id));
     }
-    input >> word >> count;
+    readValue(input, word, path, "a logits line");
+    readValue(input, count, path, "a logits count");
     for (size_t k = 0; k < count; ++k) {
       float value = 0.0f;
-      input >> value;
+      readValue(input, value, path, "a logit");
       entry.lastLogits.push_back(value);
     }
-    input >> word >> count;
+    readValue(input, word, path, "a greedy line");
+    readValue(input, count, path, "a greedy count");
     for (size_t k = 0; k < count; ++k) {
       unsigned int id = 0;
-      input >> id;
+      readValue(input, id, path, "a greedy token");
       entry.greedy.push_back(static_cast<uint16_t>(id));
     }
     reference.entries.push_back(entry);
-  }
-  if (!input) {
-    throw std::runtime_error(path + ": malformed reference file");
   }
   return reference;
 }
@@ -346,10 +398,35 @@ constexpr float MAX_ABS_TOLERANCE = 1e-3f;
 constexpr float RELATIVE_FLOOR = 1.0f;
 constexpr float MAX_REL_TOLERANCE = 1e-3f;
 
-void compareWithPyTorch(const std::string& directory) {
+// How many PyTorch comparisons ran and how many were skipped because the export is missing. With
+// TINYLLM_REQUIRE_REFERENCES=1 a missing export is a failure instead, so that a machine that never
+// ran the comparison cannot report a green test.
+int comparisonsRun = 0;
+int comparisonsSkipped = 0;
+
+bool referencesAreRequired() {
+  const char* value = std::getenv("TINYLLM_REQUIRE_REFERENCES");
+  return value != nullptr && std::string(value) == "1";
+}
+
+// Limits for a large model: only short prompts and a few greedy tokens, so the test stays cheap.
+constexpr size_t NO_LIMIT = static_cast<size_t>(-1);
+
+// Exit code CTest reads as "skipped" (SKIP_RETURN_CODE in CMakeLists.txt).
+constexpr int SKIPPED_EXIT_CODE = 77;
+
+void compareWithPyTorch(const std::string& directory, size_t maxPromptLength = NO_LIMIT,
+                        size_t maxGreedyTokens = NO_LIMIT) {
   const std::string weightsPath = directory + "/weights.bin";
   const std::string referencePath = directory + "/reference.txt";
   if (!std::filesystem::exists(weightsPath) || !std::filesystem::exists(referencePath)) {
+    if (referencesAreRequired()) {
+      std::printf("%s: %s or %s not found and TINYLLM_REQUIRE_REFERENCES=1 (run scripts/export_references.sh)\n",
+                  directory.c_str(), weightsPath.c_str(), referencePath.c_str());
+      EXPECT_TRUE(false);
+      return;
+    }
+    ++comparisonsSkipped;
     std::printf("SKIPPED %s: %s or %s not found (run scripts/export_references.sh)\n", directory.c_str(),
                 weightsPath.c_str(), referencePath.c_str());
     return;
@@ -368,12 +445,18 @@ void compareWithPyTorch(const std::string& directory) {
   EXPECT_EQ(reference.config.dModel, weights.config.dModel);
   EXPECT_EQ(reference.config.window, weights.config.window);
   const CpuEngine engine(weights);
+  ++comparisonsRun;
 
   std::printf("%s (d_model %d, %d layers, %d heads, context %d, window %d)\n", directory.c_str(),
               weights.config.dModel, weights.config.numLayers, weights.config.numHeads, weights.config.context,
               weights.config.window);
   std::printf("  prompt_len   max_abs_err   max_rel_err   greedy_tokens   match\n");
+  size_t entriesCompared = 0;
   for (const ReferenceEntry& entry : reference.entries) {
+    if (entry.prompt.size() > maxPromptLength) {
+      continue;
+    }
+    ++entriesCompared;
     const std::vector<float> forwardLogits = engine.forwardLastLogits(entry.prompt);
     KvCache cache = engine.newCache();
     const std::vector<float> prefillLogits = engine.prefill(entry.prompt, cache);
@@ -387,15 +470,17 @@ void compareWithPyTorch(const std::string& directory) {
       maxRel = std::max(maxRel, difference / std::max(std::fabs(entry.lastLogits[i]), RELATIVE_FLOOR));
     }
     const float forwardAbs = maxAbsDifference(forwardLogits, entry.lastLogits);
-    const std::vector<uint16_t> greedy = engine.generateGreedy(entry.prompt, static_cast<int>(entry.greedy.size()));
-    const bool greedyMatches = greedy == entry.greedy;
+    const size_t greedyCount = std::min(entry.greedy.size(), maxGreedyTokens);
+    const std::vector<uint16_t> greedy = engine.generateGreedy(entry.prompt, static_cast<int>(greedyCount));
+    const bool greedyMatches = greedy == std::vector<uint16_t>(entry.greedy.begin(), entry.greedy.begin() + static_cast<long>(greedyCount));
     std::printf("  %10zu   %11.3e   %11.3e   %13zu   %s\n", entry.prompt.size(), static_cast<double>(maxAbs),
-                static_cast<double>(maxRel), entry.greedy.size(), greedyMatches ? "identical" : "DIFFERENT");
+                static_cast<double>(maxRel), greedyCount, greedyMatches ? "identical" : "DIFFERENT");
     EXPECT_TRUE(maxAbs <= MAX_ABS_TOLERANCE);
     EXPECT_TRUE(maxRel <= MAX_REL_TOLERANCE);
     EXPECT_TRUE(forwardAbs <= MAX_ABS_TOLERANCE);
     EXPECT_TRUE(greedyMatches);
   }
+  EXPECT_TRUE(entriesCompared > 0);  // the limits must leave at least one prompt to compare
 }
 
 }  // namespace
@@ -420,6 +505,22 @@ TEST(matches_pytorch_on_the_trained_model) {
   compareWithPyTorch("export/trained");
 }
 
+TEST(matches_pytorch_on_the_large_windowed_model_with_short_prompts) {
+  // d_model 1024, 12 layers, window 128, context 2048: the shape of the benchmarks, kept cheap by
+  // using the short prompts and four greedy tokens.
+  compareWithPyTorch("export/scale_1024x12_w128", 32, 4);
+}
+
 int main() {
-  return RUN_ALL_TESTS();
+  const int status = RUN_ALL_TESTS();
+  if (status != 0) {
+    return status;
+  }
+  // Every PyTorch comparison was skipped (no exports): ctest shows the test as skipped, not passed.
+  if (comparisonsRun == 0 && comparisonsSkipped > 0) {
+    std::printf("all %d PyTorch comparisons were SKIPPED (exports missing): exit code %d\n", comparisonsSkipped,
+                SKIPPED_EXIT_CODE);
+    return SKIPPED_EXIT_CODE;
+  }
+  return 0;
 }
