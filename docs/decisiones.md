@@ -142,6 +142,127 @@ en el momento en que ocurre.
   fusión (token 1023) aparece 422 veces, así que la regla de parada de D5 no se activa. Los `.bin`
   decodificados con `merges.txt` reproducen `corpus.txt` byte por byte (comprobado con Python).
 
+### D13. Motor CPU: una función por operación, con la forma de los programas del curso (2026-12-15)
+- **Decisión:** `src/model/cpu_ops.{h,cpp}` tiene una función suelta por operación (`layer_norm_sequential`,
+  `matmul_sequential`, `matvec_sequential`, `linear_sequential`, `causal_conv1d_sequential`,
+  `split_qkv_sequential`, `attention_sequential`, `gelu_sequential`, ...). Todas reciben punteros a arreglos
+  `float` en orden de filas más sus tamaños, sin clases ni reserva de memoria; los bucles son los de los
+  programas del curso (`07_matmul.cu`, `12_matvec.cu`, `05_conv/01_conv1d.cu`,
+  `13_attention/01_attention_reference.cu`, `02_softmax_kernel.cu`, `06_kv_cache.cu`). El nombre sigue la
+  convención `_sequential` que ya usa el tokenizador. `src/model/cpu_engine.{h,cpp}` sólo encadena esas
+  funciones (`CpuEngine`).
+- **Alternativas:** una clase por capa (`LayerNorm`, `Attention`, ...) con métodos; plantillas o lambdas para
+  reutilizar bucles; llamar a una biblioteca de álgebra (BLAS, Eigen).
+- **Por qué:** cada kernel de CUDA se compara contra una función de CPU con la misma firma, así que la
+  función es lo que se imita. Con clases el kernel tendría que adivinar qué estado usa cada método. La
+  biblioteca queda fuera por la regla del proyecto (el motor no usa cuBLAS ni equivalentes) y porque el
+  objetivo es entender cada bucle.
+- **Lo que el curso no trae y se agregó:** `layer_norm_sequential` (dos recorridos por fila con el patrón de
+  `sum_sequential` de `08_reduction`: la media y luego la suma de cuadrados), `gelu_sequential` (mapa elemento a
+  elemento con `erf`), `residual_add_sequential`, `embedding_lookup_sequential` (copia indexada),
+  `argmax_sequential` (reducción de máximo que devuelve el índice) y la convolución con historia
+  (`conv_history_update_sequential`): el curso muestra la convolución sobre una señal completa, no el
+  estado que queda para el decode.
+- **Prefill y decode comparten código:** `runLayers` procesa `n` tokens que empiezan en la posición
+  `cache.length`. El prefill lo llama con `n` = largo del prompt; el decode con `n` = 1. Sólo cambia la
+  forma del producto (`linear_sequential` si hay varias filas, `linear_vector_sequential` si hay una, como
+  `07_matmul.cu` frente a `12_matvec.cu`). `forward` (sin caché) corre las mismas capas con una caché
+  temporal del tamaño de la secuencia; es el trabajo que hace PyTorch sin caché y lo que mide "decode sin KV
+  cache".
+- **Verificación:** cada función tiene un test con números calculados a mano, incluidos los bordes (inicio de la
+  secuencia, historia de la convolución, ventana, caché con posiciones sin usar, puntajes de 1000 que
+  desbordarían `exp`). Cambiar la ventana en uno, quitar la escala, quitar la resta del máximo, usar la
+  GELU de `tanh` o la varianza con `n - 1` hace fallar los tests.
+
+### D14. Tolerancia frente a PyTorch: 1e-3 absoluto y relativo, medida en 1,6e-5 (2026-12-15)
+- **Decisión:** el motor CPU coincide con `reference.json` si, para cada prompt, el error absoluto máximo de los
+  logits del último token es ≤ 1e-3, el error relativo máximo es ≤ 1e-3 y los tokens greedy son idénticos. El
+  error relativo es `|motor − PyTorch| / max(|PyTorch|, 1)`: el piso de 1 evita que un logit cercano a 0 dé un
+  error relativo enorme con una diferencia absoluta mínima.
+- **Medido (FP32, `tests/test_cpu_engine.cpp`):** modelo entrenado (d_model 256, 6 capas): error absoluto
+  máximo entre 7,2e-6 y 1,5e-5 (relativo hasta 6,9e-6) en prompts de 1, 8, 32, 128 y 256 tokens. Modelos aleatorios chicos: entre
+  9e-8 (pesos de desviación 0,02, puntajes de atención casi 0) y 1,4e-5 (pesos de desviación 0,3). Los tokens
+  greedy son idénticos en los 27 prompts de los cinco modelos.
+- **De dónde vienen las diferencias:** el orden de las sumas. PyTorch suma un producto punto en bloques
+  vectorizados y por árbol; el motor suma de izquierda a derecha, y cada orden redondea distinto (el épsilon
+  de FP32 es 1,2e-7 y cada suma de 256 o 1024 términos acumula unas pocas unidades de eso). También difieren
+  la implementación de `exp` y `erf` (la biblioteca de C frente a la de PyTorch) y que PyTorch calcula la
+  atención con `scaled_dot_product_attention` y no con las tres pasadas. Los errores se acumulan capa a capa (no se
+  midió cuánto aporta cada una).
+- **Alternativas:** 1e-5 (justo encima de lo medido: cualquier cambio de orden de sumas, como una reducción en
+  paralelo en la GPU, lo rompería); 1e-6 (imposible con FP32 en 6 capas); comparar sólo el token elegido.
+- **Por qué 1e-3:** la medida da 60 veces de margen y un error de lógica (ventana, escala, máscara, GELU
+  aproximada, varianza con n − 1) supera 1e-3: los tests fallan cuando se cambia el código a propósito. Los
+  kernels de CUDA, con otro orden de sumas y funciones `expf` y `erff` propias, se miden contra esta misma
+  tolerancia, así que se deja un margen que ellos también usen. Que los tokens greedy sean idénticos es un
+  criterio más estricto que cualquier tolerancia numérica y no se relaja.
+
+### D15. Disposición de la KV cache: `[cabeza][posición][componente]` por capa (2026-12-15)
+- **Decisión:** por cada capa, un arreglo de K y otro de V con forma `[n_heads][capacity][head_dim]`. El
+  elemento de la cabeza h, posición p, componente i está en `(h * capacity + p) * head_dim + i`. Las
+  posiciones de una misma cabeza son contiguas. `capacity` es el contexto (256) en el uso normal.
+- **Memoria:** `2 (K y V) × n_layers × n_heads × capacity × head_dim × 4 bytes = 2 × n_layers × capacity ×
+  d_model × 4`. Modelo inicial: `2 × 6 × 256 × 256 × 4 = 3.145.728 bytes = 3 MiB` por secuencia. Más la historia de
+  la convolución: `n_layers × (conv_width − 1) × d_model × 4 = 6 × 3 × 256 × 4 = 18 KiB`. Es la fórmula
+  `2 · l · h_q · d · p · N` de `07_kv_cache_size.cu` con `N = capacity`. Hay una función (`kvCacheBytes`) y un
+  test que la comprueban.
+- **Alternativas:** `[posición][cabeza][componente]` (una fila de `d_model` por token, como la matriz de
+  `06_kv_cache.cu` con todas las cabezas juntas); `[posición][d_model]` pegado a la salida de la proyección
+  QKV; un anillo de `window` posiciones cuando hay ventana.
+- **Por qué:** un paso de decode lee, para cada cabeza, todas las K y luego todas las V. Con la disposición
+  elegida esa lectura es un solo bloque secuencial de `posiciones × head_dim` floats; con la otra salta
+  `d_model` floats entre posiciones y usa `head_dim` de cada `d_model`. Es la misma forma que `new_cache` de
+  `model.py` (`[batch, heads, context, head_dim]`), así que la comparación con PyTorch es directa, y es la que
+  permite que un bloque de la GPU recorra posiciones contiguas de una cabeza. Escribir un token nuevo toca
+  una fila de `head_dim` floats por cabeza (la escritura es la parte barata).
+- **Con ventana:** la caché guarda todas las posiciones igual que `model.py` y la atención sólo lee las
+  últimas `window`. Un anillo ahorraría memoria pero cambiaría el índice de cada kernel; se deja como
+  mejora posible, no como comportamiento de referencia.
+- **Costo:** `capacity` es fija por secuencia, así que una secuencia corta reserva igual 3 MiB. Para muchos
+  usuarios a la vez (el servidor) habrá que decidir entre una reserva fija por pedido o bloques.
+
+### D16. Lectura de `weights.bin`: vectores planos, tamaño exacto, errores claros (2026-12-15)
+- **Decisión:** `loadWeights` lee el encabezado (magia `TLLM`, versión 1, siete enteros), valida la
+  configuración (todo positivo y ≤ 100.000, `d_model` divisible por `n_heads`, ventana ≥ 0) y exige que el
+  tamaño del archivo sea exactamente `36 + 4 × parámetros` antes de leer un solo tensor. Cada tensor es un
+  `std::vector<float>` plano (`ModelWeights`, `LayerWeights`).
+- **Alternativas:** `mmap` del archivo (sin copiar); aceptar archivos más largos o cortos con una advertencia;
+  un solo vector gigante con desplazamientos.
+- **Por qué:** un archivo truncado o de otra configuración daría logits basura sin ningún error, que es el peor
+  fallo posible en un motor de inferencia; el chequeo del tamaño lo detecta de entrada y el mensaje dice los dos
+  tamaños. Los vectores planos se copian a la GPU con un solo `cudaMemcpy` por tensor y se leen una vez al
+  arrancar (20 MB), así que `mmap` no ahorra nada que importe. El límite de 100.000 evita que un
+  encabezado corrupto desborde el cálculo del tamaño. Se asume una máquina little-endian como el archivo
+  (x86-64).
+
+### D17. Salidas de referencia: `reference.json` convertido a texto plano (2026-12-15)
+- **Decisión:** `scripts/reference_to_text.py` convierte `reference.json` en `reference.txt` (líneas
+  `config`, `entries`, y por prompt `prompt`, `logits`, `greedy`, separadas por espacios, logits con 9 cifras
+  significativas) y el test de C++ lo lee con `std::ifstream`. El script usa sólo la biblioteca estándar de
+  Python.
+- **Alternativas:** escribir un lector de JSON en C++; un archivo binario con los floats; copiar los
+  números dentro del test.
+- **Por qué:** un lector de JSON es código que no es del curso y que nadie va a defender; el texto se lee con
+  `>>` y se puede abrir con cualquier editor para depurar. 9 cifras significativas reproducen exactamente un
+  `float` de 32 bits, así que la conversión no agrega error. El test avisa si `reference.txt` es más viejo que
+  `reference.json` (pesos distintos) en vez de comparar contra números viejos.
+- **Cómo se usa:** `scripts/export_references.sh` genera los modelos chicos; el modelo entrenado se exporta con
+  `reference/export.py --ckpt ...` y luego `python scripts/reference_to_text.py export/trained`. Sin los archivos
+  el test imprime `SKIPPED` (un clon nuevo no tiene pesos).
+
+### D18. Modelos aleatorios de prueba: uno con inicialización por defecto y tres con pesos grandes (2026-12-15)
+- **Decisión:** los tests de integración usan `export/tiny_full` (`export.py --random`: d_model 64, 2 capas, 2
+  cabezas, contexto 64), `tiny_peaky` (la misma forma con pesos de desviación 0,3), `tiny_window` (con ventana
+  16) y `tiny_odd` (d_model 48, 3 capas, 3 cabezas, contexto 40, convolución de ancho 3, ventana 5, vocabulario
+  100). Los tres últimos salen de `scripts/make_random_checkpoint.py` + `export.py --ckpt`.
+- **Alternativas:** usar sólo `export.py --random`.
+- **Por qué:** con la inicialización de entrenamiento (desviación 0,02) los puntajes de atención son casi 0 y el
+  softmax reparte pesos iguales: una máscara, una ventana o una escala equivocadas casi no cambian los logits,
+  y el test pasaría con el código mal. Con pesos de 0,3 el softmax queda marcado y el error se nota (se
+  comprobó cambiando el código a propósito). `tiny_odd` usa tamaños que no son potencias de dos para
+  detectar errores de índices. Los modelos de escalado (hasta 150 M de parámetros) no entran en los tests
+  unitarios.
+
 ## Problemas
 
 ### P1. CMake no compila un `.cu` como C++ aunque se le fuerce el lenguaje (2026-12-14)

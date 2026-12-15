@@ -43,3 +43,5 @@ else
 fi
 
 "${python_bin}" reference/export.py --ckpt "${run_dir}/ckpt.pt" --prompts data/val.bin --out export/trained
+# The C++ tests read the references as plain text, so the engine needs no JSON parser.
+"${python_bin}" scripts/reference_to_text.py export/trained

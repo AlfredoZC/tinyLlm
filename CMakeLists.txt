@@ -117,5 +117,6 @@ foreach(test_source IN LISTS TEST_SOURCES)
   add_executable(${test_name} ${test_source})
   target_include_directories(${test_name} PRIVATE ${PROJECT_SOURCE_DIR}/tests)
   target_link_libraries(${test_name} PRIVATE tinyllm_engine)
-  add_test(NAME ${test_name} COMMAND ${test_name})
+  # Run from the repository root so tests find export/ and data/ with relative paths.
+  add_test(NAME ${test_name} COMMAND ${test_name} WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 endforeach()

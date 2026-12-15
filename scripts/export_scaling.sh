@@ -34,6 +34,7 @@ export_random_model() {
   "${python_bin}" reference/export.py --random --d-model "${d_model}" --layers "${layers}" \
     --heads "${heads}" --context "${context}" --window "${window}" \
     --prompts data/val.bin --out "export/${name}"
+  "${python_bin}" scripts/reference_to_text.py "export/${name}"
 }
 
 for d_model in 512 768 1024; do
