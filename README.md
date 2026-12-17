@@ -12,6 +12,10 @@ With the GPU engine (needs `nvcc` and a GPU; also runs the CPU build first):
 
     ./run_all_tests.sh --cuda
 
+With ThreadSanitizer (the multithreaded CPU code must report no data race; runs the CPU build first, then `build-tsan/`; `TINYLLM_TSAN_SKIP=regex` leaves out the test programs whose name matches):
+
+    ./run_all_tests.sh --tsan
+
 Manual build:
 
     cmake -S . -B build && cmake --build build -j && ctest --test-dir build --output-on-failure
@@ -54,6 +58,7 @@ Never load a `.pt` checkpoint from a source you do not trust: PyTorch checkpoint
 | 6. Tests | `./run_all_tests.sh` | |
 | 7. PyTorch timings | `scripts/bench_torch.sh` | `results/torch/` |
 | 8. Our timings | `scripts/bench_ours.sh` | `results/ours/cpu_seq/` |
+| 8b. CPU thread sweep | `scripts/bench_ours.sh --sweep` | `results/ours/cpu_mt/` |
 
 The logs written to `results/` pass through `scripts/sanitize_paths.sh`, which replaces the repository path with `<repo>` and the home folder with `~`.
 
@@ -64,7 +69,7 @@ The logs written to `results/` pass through `scripts/sanitize_paths.sh`, which r
 - If every comparison is skipped, the test exits with code 77 and CTest lists it as skipped; `run_all_tests.sh` prints how many tests were skipped.
 - With `TINYLLM_REQUIRE_REFERENCES=1` a missing export is a failure: `TINYLLM_REQUIRE_REFERENCES=1 ./run_all_tests.sh`.
 
-`tests/apps_error_paths.sh` (the CTest test `apps_error_paths`) runs `generate` and `train_tokenizer` with bad input and checks exit codes and messages: 1 is a failure while running, 2 is a mistake in the command line.
+`tests/apps_error_paths.sh` (the CTest test `apps_error_paths`) runs `generate` and `train_tokenizer` with bad input (including a bad `--threads`) and checks exit codes and messages: 1 is a failure while running, 2 is a mistake in the command line.
 
 ## Apps
 
@@ -72,10 +77,14 @@ Train the tokenizer on a text file (writes `merges.txt`, `vocab.txt`, `train.bin
 
     build/train_tokenizer --corpus data/corpus.txt --merges 768 --out-dir data
 
+`--threads N` trains and encodes with a pool of N workers (same merges and tokens); `bench/bench_tokenizer` takes the same flag.
+
 Generate text with the CPU engine (greedy by default; `--temperature`, `--top-k`, `--top-p` and `--seed` switch to sampling). It prints the text, the prefill time and the time per generated token (one decode step plus its sampling):
 
     build/generate --weights export/trained/weights.bin --merges data/tokenizer/merges.txt \
                    --prompt "En el principio" --tokens 50 --temperature 0.8 --top-k 40 --seed 1
+
+`generate` also takes `--threads N` (the multithreaded engine, CPU-mt; the logits are bit-identical to the sequential ones).
 
 ## Folder map
 

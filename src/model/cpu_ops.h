@@ -83,6 +83,13 @@ void attention_sequential(const float* q, const float* k_cache, const float* v_c
                           float* scores, int num_queries, int first_query_position, int cache_capacity,
                           int num_heads, int head_dim, int window);
 
+// One (query row, head) unit of attention_sequential, the piece the multithreaded version distributes:
+// the query vector [head_dim] of the query at `position` against the keys and values of ONE head
+// (pointers to the start of that head in the cache, [capacity, head_dim]) and the output [head_dim] of
+// that head. scores is scratch space for at least position + 1 floats.
+void attention_head_sequential(const float* query, const float* keys, const float* values, float* out_head,
+                               float* scores, int position, int window, int head_dim);
+
 // Exact GELU: 0.5 * x * (1 + erf(x / sqrt(2))), like torch.nn.functional.gelu. x and y may be the same array.
 void gelu_sequential(const float* x, float* y, int count);
 

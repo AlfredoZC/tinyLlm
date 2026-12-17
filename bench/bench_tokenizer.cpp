@@ -1,10 +1,14 @@
-// Scenario S6, CPU-seq: BPE training time on the whole corpus for 256, 512 and 768 merges, and encoding
-// throughput of the whole corpus. 768 merges = vocabulary 1024 is the S6 case; the other rows are labelled
+// Scenario S6, CPU-seq and CPU-mt: BPE training time on the whole corpus for 256, 512 and 768 merges, and
+// encoding throughput of the whole corpus. 768 merges = vocabulary 1024 is the S6 case; the other rows are labelled
 // "tokenizer".
 //
 //   bench_tokenizer [--corpus data/corpus.txt] [--merges data/tokenizer/merges.txt]
 //                   [--runs 10] [--warmup 3] [--csv results/ours/cpu_seq/tokenizer.csv]
-//                   [--probe 1] [--case-runs train:768=3,encode:full=5]
+//                   [--probe 1] [--case-runs train:768=3,encode:full=5] [--threads 1]
+//
+// --threads 1 (default) runs the sequential tokenizer (mode "cpu-seq"); N > 1 trains and encodes with a pool
+// of N workers (mode "cpu-mt-N"), which gives the same merges and tokens (tests/test_bpe_tokenizer_mt.cpp).
+// The CSV records N in its `threads` column.
 //
 // Case keys: train:<merges>, encode:full. Encoding uses the merges learned by apps/train_tokenizer
 // (data/tokenizer/merges.txt); its speed does not depend on which merges they are, only on how many.
@@ -14,6 +18,7 @@
 #include <exception>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -26,12 +31,10 @@ using tinyllm::bench::CommonOptions;
 using tinyllm::bench::ResultTable;
 using tinyllm::bench::Stats;
 
-const char* const IMPLEMENTATION = "cpu-seq";
-
 [[noreturn]] void printUsageAndExit() {
   std::fprintf(stderr,
                "usage: bench_tokenizer [--corpus PATH] [--merges PATH] [--runs N] [--warmup N] [--csv PATH]\n"
-               "                       [--probe 0|1] [--case-runs key=N,...]\n");
+               "                       [--probe 0|1] [--case-runs key=N,...] [--threads N]\n");
   std::exit(2);
 }
 
@@ -50,6 +53,7 @@ int main(int argumentCount, char** arguments) {
     CommonOptions options;
     std::string corpusPath = "data/corpus.txt";
     std::string mergesPath = "data/tokenizer/merges.txt";
+    int threads = 1;
     for (int index = 1; index < argumentCount; index += 2) {
       if (index + 1 >= argumentCount) {
         printUsageAndExit();
@@ -60,6 +64,12 @@ int main(int argumentCount, char** arguments) {
         corpusPath = value;
       } else if (name == "--merges") {
         mergesPath = value;
+      } else if (name == "--threads") {
+        threads = std::atoi(value.c_str());
+        if (threads < 1 || threads > 256) {
+          std::fprintf(stderr, "--threads must be between 1 and 256\n");
+          return 2;
+        }
       } else if (!tinyllm::bench::parseCommonOption(name, value, options)) {
         printUsageAndExit();
       }
@@ -70,12 +80,20 @@ int main(int argumentCount, char** arguments) {
     char megabytesText[32];
     std::snprintf(megabytesText, sizeof(megabytesText), "%.1f MB", corpusMegabytes);
 
+    // The pool lives for the whole run; with 1 thread there is no pool at all (pure CPU-seq).
+    std::unique_ptr<tinyllm::ThreadPool> pool;
+    if (threads > 1) {
+      pool = std::make_unique<tinyllm::ThreadPool>(static_cast<size_t>(threads));
+    }
+    const std::string implementation = tinyllm::bench::cpuMode(threads);
+    std::printf("threads: %d (%s)\n", threads, implementation.c_str());
+
     ResultTable table;
 
     for (const unsigned int mergeCount : {256u, 512u, 768u}) {
       unsigned int learned = 0;
       const Stats stats = tinyllm::bench::measureCase("train:" + std::to_string(mergeCount), options, [] {}, [&] {
-        learned = static_cast<unsigned int>(tinyllm::trainBpe(corpus, mergeCount).merges.size());
+        learned = static_cast<unsigned int>(tinyllm::trainBpe(corpus, mergeCount, pool.get()).merges.size());
       });
       if (learned != mergeCount) {
         std::fprintf(stderr, "warning: trainBpe learned %u merges instead of %u\n", learned, mergeCount);
@@ -84,7 +102,7 @@ int main(int argumentCount, char** arguments) {
         // 768 merges + 256 byte tokens = the vocabulary of 1024 of scenario S6.
         table.add(mergeCount == 768 ? "S6" : "tokenizer", "BPE training, " + std::to_string(mergeCount) + " merges (vocab " +
                             std::to_string(256 + mergeCount) + "), " + megabytesText,
-                  IMPLEMENTATION, stats, "ms");
+                  implementation, stats, "ms", threads);
         table.appendToCsv(options.csvPath);
       }
     }
@@ -92,12 +110,12 @@ int main(int argumentCount, char** arguments) {
     const tinyllm::BpeTokenizer tokenizer(tinyllm::loadMerges(mergesPath));
     size_t tokenCount = 0;
     const Stats encodeStats = tinyllm::bench::measureCase("encode:full", options, [] {}, [&] {
-      tokenCount = tokenizer.encode(corpus).size();
+      tokenCount = tokenizer.encode(corpus, pool.get()).size();
     });
     if (!options.probe) {
       const std::string caseName = "BPE encoding, " + std::string(megabytesText) + ", " +
                                    std::to_string(tokenizer.merges().size()) + " merges";
-      table.add("tokenizer", caseName, IMPLEMENTATION, encodeStats, "ms");
+      table.add("tokenizer", caseName, implementation, encodeStats, "ms", threads);
       // Throughput from the same times: the fastest run gives the highest MB/s, so min and max swap.
       const double megabytes = corpusMegabytes;
       const double tokens = static_cast<double>(tokenCount);
@@ -109,8 +127,8 @@ int main(int argumentCount, char** arguments) {
       tokensPerSecond.median = tokens * 1000.0 / encodeStats.median;
       tokensPerSecond.min = tokens * 1000.0 / encodeStats.max;
       tokensPerSecond.max = tokens * 1000.0 / encodeStats.min;
-      table.add("tokenizer", caseName, IMPLEMENTATION, megabytesPerSecond, "MB/s");
-      table.add("tokenizer", caseName, IMPLEMENTATION, tokensPerSecond, "tokens/s");
+      table.add("tokenizer", caseName, implementation, megabytesPerSecond, "MB/s", threads);
+      table.add("tokenizer", caseName, implementation, tokensPerSecond, "tokens/s", threads);
       table.appendToCsv(options.csvPath);
     }
     return 0;

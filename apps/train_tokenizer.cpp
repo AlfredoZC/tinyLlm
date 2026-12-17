@@ -1,7 +1,8 @@
-// Trains the byte-level BPE tokenizer on a text file (single-threaded CPU reference),
-// saves it, encodes the whole corpus and writes the train/validation token files.
+// Trains the byte-level BPE tokenizer on a text file (sequential CPU reference, or multithreaded with --threads:
+// the merges and tokens are identical), saves it, encodes the whole corpus and writes the train/validation token
+// files.
 //
-//   train_tokenizer [--corpus data/corpus.txt] [--merges 768] [--out-dir data]
+//   train_tokenizer [--corpus data/corpus.txt] [--merges 768] [--out-dir data] [--threads 1]
 //
 // Writes <out-dir>/tokenizer/merges.txt, <out-dir>/tokenizer/vocab.txt,
 // <out-dir>/train.bin and <out-dir>/val.bin.
@@ -14,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -27,6 +29,8 @@ struct Options {
   std::string corpusPath = "data/corpus.txt";
   unsigned int mergeCount = 768;
   std::string outputDirectory = "data";
+  // 1 = sequential functions without a pool (CPU-seq); N > 1 = pool of N workers (CPU-mt).
+  unsigned int threads = 1;
 };
 
 // Fraction of the tokens kept for validation: the last 10 %.
@@ -37,8 +41,10 @@ constexpr unsigned int NUM_MERGES_TO_PRINT = 20;
 // A corpus needs at least one pair of bytes to learn anything.
 constexpr size_t MIN_CORPUS_BYTES = 2;
 
+constexpr long MAX_THREADS = 256;
+
 [[noreturn]] void printUsageAndExit() {
-  std::fprintf(stderr, "usage: train_tokenizer [--corpus PATH] [--merges COUNT] [--out-dir DIR]\n");
+  std::fprintf(stderr, "usage: train_tokenizer [--corpus PATH] [--merges COUNT] [--out-dir DIR] [--threads N]\n");
   std::exit(2);
 }
 
@@ -56,6 +62,8 @@ Options parseOptions(int argumentCount, char** arguments) {
       options.mergeCount = cli::parseUnsigned(name, value, tinyllm::MAX_VOCAB_SIZE - tinyllm::NUM_BYTE_TOKENS);
     } else if (name == "--out-dir") {
       options.outputDirectory = value;
+    } else if (name == "--threads") {
+      options.threads = static_cast<unsigned int>(cli::parseInteger(name, value, 1, MAX_THREADS));
     } else {
       printUsageAndExit();
     }
@@ -94,8 +102,14 @@ int run(const Options& options) {
     return 1;
   }
 
+  std::unique_ptr<tinyllm::ThreadPool> pool;
+  if (options.threads > 1) {
+    pool = std::make_unique<tinyllm::ThreadPool>(options.threads);
+  }
+  std::printf("threads: %u%s\n", options.threads, options.threads == 1 ? " (sequential)" : "");
+
   const auto trainingStart = std::chrono::steady_clock::now();
-  const tinyllm::TrainingResult training = tinyllm::trainBpe(corpus, options.mergeCount);
+  const tinyllm::TrainingResult training = tinyllm::trainBpe(corpus, options.mergeCount, pool.get());
   const auto trainingMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - trainingStart).count();
   std::printf("merges learned: %zu of %u requested\n", training.merges.size(), options.mergeCount);
   std::printf("training time: %lld ms\n", static_cast<long long>(trainingMs));
@@ -106,7 +120,7 @@ int run(const Options& options) {
   // is written, so a failure leaves no partial output: the encoding must be the sequence training
   // ended with, and decoding it must give back every byte of the corpus.
   const auto encodingStart = std::chrono::steady_clock::now();
-  const std::vector<tinyllm::TokenId> tokens = tokenizer.encode(corpus);
+  const std::vector<tinyllm::TokenId> tokens = tokenizer.encode(corpus, pool.get());
   const auto encodingMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - encodingStart).count();
   if (tokens != training.finalTokens) {
     std::fprintf(stderr, "error: encoding the corpus does not reproduce the training sequence\n");

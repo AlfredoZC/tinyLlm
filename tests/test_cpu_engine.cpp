@@ -316,6 +316,66 @@ TEST(kv_cache_memory_follows_the_formula) {
   EXPECT_EQ(cache.sizeInBytes(), kvCacheBytes(small, small.context) + static_cast<size_t>(2 * 2 * 12 * 4));
 }
 
+// ---- multithreaded engine (CPU-mt) against the sequential one ----
+
+// With a pool, the linears and the unembed are split by outputs and every output is still computed by
+// the sequential code in the same order, so the logits must be EQUAL (==), not close. The small model
+// has outputs that do not divide among the threads (12, 36, 48, 37) and fewer outputs than 16 threads
+// in some products, so every strip shape is exercised.
+void checkParallelEngineEqualsSequential(int window) {
+  const ModelConfig config = smallConfig(window);
+  const ModelWeights weights = makeRandomWeights(config, 31);
+  const CpuEngine sequential(weights);
+  const std::vector<uint16_t> tokens = someTokens(config.context, config.vocabSize);
+  const std::vector<float> expectedAll = sequential.forward(tokens);
+  KvCache expectedCache = sequential.newCache();
+  std::vector<std::vector<float>> expectedSteps = {
+      sequential.prefill({tokens.begin(), tokens.begin() + 5}, expectedCache)};
+  for (int position = 5; position < config.context; ++position) {
+    expectedSteps.push_back(sequential.decodeStep(tokens[static_cast<size_t>(position)], expectedCache));
+  }
+  const std::vector<uint16_t> expectedGreedy = sequential.generateGreedy(someTokens(3, config.vocabSize), 8);
+
+  // The first pass keeps the default limit (tiny model: attention stays sequential, the rest is parallel);
+  // the second sends the attention through the pool too, split by (row, head).
+  for (const size_t threads : {1, 2, 3, 8, 16}) for (const bool parallelAttention : {false, true}) {
+    ThreadPool pool(threads);
+    CpuEngine parallel(weights, &pool);
+    if (parallelAttention) {
+      parallel.setParallelAttentionMinWork(0.0);
+      parallel.setMinStripWork(1);  // and the finest split of the products too
+    }
+    EXPECT_EQ(parallel.threads(), threads);
+    EXPECT_TRUE(parallel.forward(tokens) == expectedAll);
+
+    KvCache cache = parallel.newCache();
+    EXPECT_TRUE(parallel.prefill({tokens.begin(), tokens.begin() + 5}, cache) == expectedSteps[0]);
+    for (int position = 5; position < config.context; ++position) {
+      EXPECT_TRUE(parallel.decodeStep(tokens[static_cast<size_t>(position)], cache) ==
+                  expectedSteps[static_cast<size_t>(position - 4)]);
+    }
+    // The cache itself (K, V and the convolution history) must match too, not only the logits.
+    EXPECT_TRUE(cache.keys == expectedCache.keys);
+    EXPECT_TRUE(cache.values == expectedCache.values);
+    EXPECT_TRUE(cache.convHistory == expectedCache.convHistory);
+
+    EXPECT_TRUE(parallel.generateGreedy(someTokens(3, config.vocabSize), 8) == expectedGreedy);
+  }
+}
+
+TEST(parallel_engine_gives_the_same_logits_as_the_sequential_one) {
+  checkParallelEngineEqualsSequential(0);
+}
+
+TEST(parallel_engine_gives_the_same_logits_with_a_sliding_window) {
+  checkParallelEngineEqualsSequential(3);
+}
+
+TEST(sequential_engine_reports_one_thread) {
+  const ModelWeights weights = makeRandomWeights(smallConfig(0), 1);
+  EXPECT_EQ(CpuEngine(weights).threads(), static_cast<size_t>(1));
+}
+
 // ---- comparison with PyTorch ----
 
 namespace {

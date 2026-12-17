@@ -1,8 +1,13 @@
-// Scenarios S1, S2 and S3, CPU-seq: time of the sequential CPU engine on one exported model.
+// Scenarios S1, S2 and S3, CPU-seq and CPU-mt: time of the CPU engine on one exported model, sequential or
+// with a pool of --threads workers.
 //
 //   bench_engine --export export/scale_1024x12 [--only prefill,decode,sampled,nokv] [--lengths 32,128,512,2048]
 //                [--val data/val.bin] [--runs 10] [--warmup 3] [--csv results/ours/cpu_seq/engine.csv]
-//                [--probe 1] [--case-runs prefill:2048=3,...]
+//                [--probe 1] [--case-runs prefill:2048=3,...] [--threads 1]
+//
+// --threads 1 (default) is the sequential engine without a pool, the CPU-seq baseline (mode "cpu-seq");
+// N > 1 builds a pool of N workers and the multithreaded engine (mode "cpu-mt-N"). The CSV records N in
+// its `threads` column. The result of both engines is bit-identical; only the time changes.
 //
 // Parts (--only, default prefill,decode,sampled; nokv is slow, so it must be asked for):
 //   prefill  time to first token: one prefill of a prompt of L tokens (no sampling), L = 32, 128, 512, 2048
@@ -27,6 +32,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
@@ -43,8 +49,6 @@ using tinyllm::bench::CommonOptions;
 using tinyllm::bench::ResultTable;
 using tinyllm::bench::Stats;
 
-const char* const IMPLEMENTATION = "cpu-seq";
-const char* const IMPLEMENTATION_NO_CACHE = "cpu-seq-nokv";
 const float TOP_P = 0.9f;
 
 struct Options {
@@ -53,13 +57,14 @@ struct Options {
   std::string valPath = "data/val.bin";
   std::string only = "prefill,decode,sampled";
   std::string lengths;  // empty: the default list of each part
+  int threads = 1;      // 1: sequential engine without a pool
 };
 
 [[noreturn]] void printUsageAndExit() {
   std::fprintf(stderr,
                "usage: bench_engine [--export DIR] [--only prefill,decode,sampled,nokv] [--lengths 32,128,...]\n"
                "                    [--val PATH] [--runs N] [--warmup N] [--csv PATH] [--probe 0|1]\n"
-               "                    [--case-runs key=N,...]\n");
+               "                    [--case-runs key=N,...] [--threads N]\n");
   std::exit(2);
 }
 
@@ -132,6 +137,12 @@ int main(int argumentCount, char** arguments) {
         options.only = value;
       } else if (name == "--lengths") {
         options.lengths = value;
+      } else if (name == "--threads") {
+        options.threads = std::atoi(value.c_str());
+        if (options.threads < 1 || options.threads > 256) {
+          std::fprintf(stderr, "--threads must be between 1 and 256\n");
+          return 2;
+        }
       } else if (!tinyllm::bench::parseCommonOption(name, value, options.common)) {
         printUsageAndExit();
       }
@@ -141,7 +152,16 @@ int main(int argumentCount, char** arguments) {
 
     const tinyllm::ModelWeights weights = tinyllm::loadWeights(options.exportDir + "/weights.bin");
     const tinyllm::ModelConfig& config = weights.config;
-    const tinyllm::CpuEngine engine(weights);
+    // The pool lives as long as the engine; with 1 thread there is no pool at all (pure CPU-seq).
+    std::unique_ptr<tinyllm::ThreadPool> pool;
+    if (options.threads > 1) {
+      pool = std::make_unique<tinyllm::ThreadPool>(static_cast<size_t>(options.threads));
+    }
+    const tinyllm::CpuEngine engine(weights, pool.get());
+    const int threads = static_cast<int>(engine.threads());
+    const std::string implementation = tinyllm::bench::cpuMode(threads);
+    const std::string implementationNoCache = tinyllm::bench::cpuMode(threads, "-nokv");
+    std::printf("threads: %d (%s)\n", threads, implementation.c_str());
     std::printf("model %s: vocab %d, d_model %d, %d layers, %d heads, context %d, window %d, %zu parameters\n",
                 model.c_str(), config.vocabSize, config.dModel, config.numLayers, config.numHeads, config.context,
                 config.window, tinyllm::countParameters(config));
@@ -181,7 +201,7 @@ int main(int argumentCount, char** arguments) {
         if (!common.probe) {
           const bool scoreboard = isLargestScale && (length == 512 || length == 2048);
           table.add(scoreboard ? "S3" : "prefill", (scoreboard ? "" : prefix) + "prompt " + std::to_string(length),
-                    IMPLEMENTATION, stats, "ms to first token");
+                    implementation, stats, "ms to first token", threads);
           table.appendToCsv(common.csvPath);
         }
       }
@@ -230,8 +250,8 @@ int main(int argumentCount, char** arguments) {
       for (const int length : lengths) {
         const Stats stats = measureDecode("decode", length, false, nullptr);
         if (!common.probe) {
-          table.add("decode", prefix + "batch 1, context " + std::to_string(length), IMPLEMENTATION, stats,
-                    "ms/token");
+          table.add("decode", prefix + "batch 1, context " + std::to_string(length), implementation, stats,
+                    "ms/token", threads);
           table.appendToCsv(common.csvPath);
         }
       }
@@ -250,7 +270,7 @@ int main(int argumentCount, char** arguments) {
           const std::string scenario = isTrained ? "S1" : isLargestScale ? "S2" : "decode-sampled";
           const bool scoreboard = isTrained || isLargestScale;
           table.add(scenario, (scoreboard ? "" : prefix) + "batch 1, context " + std::to_string(length),
-                    IMPLEMENTATION, stats, "ms/token");
+                    implementation, stats, "ms/token", threads);
           table.appendToCsv(common.csvPath);
         }
       }
@@ -265,8 +285,8 @@ int main(int argumentCount, char** arguments) {
         const Stats stats = tinyllm::bench::measureCase(
             "nokv:" + std::to_string(length), common, [] {}, [&] { engine.forwardLastLogits(tokens); });
         if (!common.probe) {
-          table.add("decode-nokv", prefix + "batch 1, context " + std::to_string(length), IMPLEMENTATION_NO_CACHE,
-                    stats, "ms/token");
+          table.add("decode-nokv", prefix + "batch 1, context " + std::to_string(length), implementationNoCache,
+                    stats, "ms/token", threads);
           table.appendToCsv(common.csvPath);
         }
       }

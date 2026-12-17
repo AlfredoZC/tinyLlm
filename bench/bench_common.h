@@ -15,10 +15,11 @@
 // CSV writer.
 //
 // CSV layout, the same first seven columns as results/torch/*.csv so the tables can be joined:
-//   scenario,case,mode,median,min,max,unit,runs
-// `mode` names the implementation ("cpu-seq" now; "cpu-mt-8", "gpu" later; the PyTorch files use
-// eager/compiled/cpu). `runs` is the number of timed runs behind the numbers: it is smaller than the
-// default for the slowest cases.
+//   scenario,case,mode,median,min,max,unit,runs,threads
+// `mode` names the implementation ("cpu-seq" = the sequential code without a pool, "cpu-mt-8" = a pool of
+// 8 workers, "gpu"; the PyTorch files use eager/compiled/cpu). `runs` is the number of timed runs behind
+// the numbers: it is smaller than the default for the slowest cases. `threads` is the number of CPU worker
+// threads of the run (1 for cpu-seq and gpu), so a thread sweep can be read as numbers without parsing `mode`.
 
 #include <algorithm>
 #include <chrono>
@@ -156,6 +157,12 @@ inline bool parseCommonOption(const std::string& name, const std::string& value,
   return true;
 }
 
+// Name of the implementation for the `mode` column: "cpu-seq" for one thread (no pool), "cpu-mt-<n>" for
+// a pool of n workers; `suffix` is appended for variants ("-nokv").
+inline std::string cpuMode(int threads, const std::string& suffix = "") {
+  return (threads <= 1 ? std::string("cpu-seq") : "cpu-mt-" + std::to_string(threads)) + suffix;
+}
+
 // Measures one case. `key` identifies it for --case-runs and for the probe output.
 //   probe mode:   a single run without warm-up; prints "PROBE <key> <milliseconds>" for
 //                 scripts/bench_ours.sh, which turns the times into a plan of runs per case.
@@ -197,11 +204,11 @@ inline std::string csvQuote(const std::string& field) {
 class ResultTable {
  public:
   void add(const std::string& scenario, const std::string& caseName, const std::string& mode, const Stats& stats,
-           const std::string& unit) {
+           const std::string& unit, int threads = 1) {
     char numbers[160];
     std::snprintf(numbers, sizeof(numbers), "%.4f,%.4f,%.4f", stats.median, stats.min, stats.max);
     rows_.push_back(csvQuote(scenario) + "," + csvQuote(caseName) + "," + csvQuote(mode) + "," + numbers + "," +
-                    csvQuote(unit) + "," + std::to_string(stats.runs));
+                    csvQuote(unit) + "," + std::to_string(stats.runs) + "," + std::to_string(threads));
     std::printf("  %-4s %-52s %-11s median %12.4f %s  (min %.4f, max %.4f, %d runs)\n", scenario.c_str(),
                 caseName.c_str(), mode.c_str(), stats.median, unit.c_str(), stats.min, stats.max, stats.runs);
     std::fflush(stdout);
@@ -224,7 +231,7 @@ class ResultTable {
       throw std::runtime_error("cannot write " + path);
     }
     if (needsHeader) {
-      out << "scenario,case,mode,median,min,max,unit,runs\n";
+      out << "scenario,case,mode,median,min,max,unit,runs,threads\n";
     }
     for (; written_ < rows_.size(); ++written_) {
       out << rows_[written_] << "\n";

@@ -148,55 +148,58 @@ void split_qkv_sequential(const float* qkv, float* q, float* k_cache, float* v_c
   }
 }
 
+void attention_head_sequential(const float* query, const float* keys, const float* values, float* out_head,
+                               float* scores, int position, int window, int head_dim) {
+  const float scale = 1.0f / std::sqrt(static_cast<float>(head_dim));
+  // Visible keys: first_key ... position. Masked positions are skipped instead of set to -inf
+  // (same result, since exp(-inf) = 0).
+  const int first_key = window > 0 && position - window + 1 > 0 ? position - window + 1 : 0;
+
+  // S = scale * q . k, and its maximum (the row maximum of softmax_sequential).
+  float max_score = NEG_INFINITY;
+  for (int col = first_key; col <= position; ++col) {
+    float dot = 0.0f;
+    for (int k = 0; k < head_dim; ++k) {
+      dot += query[k] * keys[col * head_dim + k];
+    }
+    scores[col] = scale * dot;
+    max_score = std::fmax(max_score, scores[col]);
+  }
+  // E = exp(S - max), computed once and kept in scores; D = sum of E. Subtracting the maximum
+  // keeps exp from overflowing.
+  float denominator = 0.0f;
+  for (int col = first_key; col <= position; ++col) {
+    scores[col] = std::exp(scores[col] - max_score);
+    denominator += scores[col];
+  }
+  // P = E / D.
+  for (int col = first_key; col <= position; ++col) {
+    scores[col] /= denominator;
+  }
+  // O = P * V. The key position is the outer loop so that each cached V row is read along its
+  // head_dim numbers (contiguous); every output component still adds its terms in increasing
+  // position order, as a sum over col would, so the result does not change.
+  for (int i = 0; i < head_dim; ++i) {
+    out_head[i] = 0.0f;
+  }
+  for (int col = first_key; col <= position; ++col) {
+    const float probability = scores[col];
+    for (int i = 0; i < head_dim; ++i) {
+      out_head[i] += probability * values[col * head_dim + i];
+    }
+  }
+}
+
 void attention_sequential(const float* q, const float* k_cache, const float* v_cache, float* out,
                           float* scores, int num_queries, int first_query_position, int cache_capacity,
                           int num_heads, int head_dim, int window) {
   const int d_model = num_heads * head_dim;
-  const float scale = 1.0f / std::sqrt(static_cast<float>(head_dim));
   for (int row = 0; row < num_queries; ++row) {
     const int position = first_query_position + row;
-    // Visible keys: first_key ... position. Masked positions are skipped instead of set to -inf
-    // (same result, since exp(-inf) = 0).
-    const int first_key = window > 0 && position - window + 1 > 0 ? position - window + 1 : 0;
     for (int head = 0; head < num_heads; ++head) {
-      const float* query = &q[row * d_model + head * head_dim];
-      const float* keys = &k_cache[head * cache_capacity * head_dim];
-      const float* values = &v_cache[head * cache_capacity * head_dim];
-
-      // S = scale * q . k, and its maximum (the row maximum of softmax_sequential).
-      float max_score = NEG_INFINITY;
-      for (int col = first_key; col <= position; ++col) {
-        float dot = 0.0f;
-        for (int k = 0; k < head_dim; ++k) {
-          dot += query[k] * keys[col * head_dim + k];
-        }
-        scores[col] = scale * dot;
-        max_score = std::fmax(max_score, scores[col]);
-      }
-      // E = exp(S - max), computed once and kept in scores; D = sum of E. Subtracting the maximum
-      // keeps exp from overflowing.
-      float denominator = 0.0f;
-      for (int col = first_key; col <= position; ++col) {
-        scores[col] = std::exp(scores[col] - max_score);
-        denominator += scores[col];
-      }
-      // P = E / D.
-      for (int col = first_key; col <= position; ++col) {
-        scores[col] /= denominator;
-      }
-      // O = P * V. The key position is the outer loop so that each cached V row is read along its
-      // head_dim numbers (contiguous); every output component still adds its terms in increasing
-      // position order, as a sum over col would, so the result does not change.
-      float* out_head = &out[row * d_model + head * head_dim];
-      for (int i = 0; i < head_dim; ++i) {
-        out_head[i] = 0.0f;
-      }
-      for (int col = first_key; col <= position; ++col) {
-        const float probability = scores[col];
-        for (int i = 0; i < head_dim; ++i) {
-          out_head[i] += probability * values[col * head_dim + i];
-        }
-      }
+      attention_head_sequential(&q[row * d_model + head * head_dim], &k_cache[head * cache_capacity * head_dim],
+                                &v_cache[head * cache_capacity * head_dim], &out[row * d_model + head * head_dim],
+                                scores, position, window, head_dim);
     }
   }
 }

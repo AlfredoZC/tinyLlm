@@ -5,6 +5,7 @@
 #include <string>
 
 #include "model/cpu_ops.h"
+#include "model/cpu_ops_mt.h"
 
 namespace tinyllm {
 
@@ -13,17 +14,36 @@ namespace {
 // Same epsilon as LAYERNORM_EPS in reference/model.py.
 constexpr float LAYERNORM_EPS = 1e-5f;
 
+}  // namespace
+
 // Prefill (several rows) is a matrix times a matrix; decode (one row) is a matrix times a vector.
-void applyLinear(const float* x, const std::vector<float>& weight, const std::vector<float>& bias, float* y,
-                 int rows, int in_features, int out_features) {
-  if (rows == 1) {
-    linear_vector_sequential(x, weight.data(), bias.data(), y, in_features, out_features);
+// With a pool, the same products split by outputs (cpu_ops_mt.h): bit-identical results.
+void CpuEngine::applyLinear(const float* x, const std::vector<float>& weight, const std::vector<float>& bias,
+                            float* y, int rows, int in_features, int out_features) const {
+  if (pool_ == nullptr) {
+    if (rows == 1) {
+      linear_vector_sequential(x, weight.data(), bias.data(), y, in_features, out_features);
+    } else {
+      linear_sequential(x, weight.data(), bias.data(), y, rows, in_features, out_features);
+    }
   } else {
-    linear_sequential(x, weight.data(), bias.data(), y, rows, in_features, out_features);
+    if (rows == 1) {
+      linear_vector_parallel(*pool_, x, weight.data(), bias.data(), y, in_features, out_features, minStripWork_);
+    } else {
+      linear_parallel(*pool_, x, weight.data(), bias.data(), y, rows, in_features, out_features, minStripWork_);
+    }
   }
 }
 
-}  // namespace
+// logits [vocabSize] of one normalized row x [dModel].
+void CpuEngine::applyUnembed(const float* x, float* logits) const {
+  const ModelConfig& config = weights_.config;
+  if (pool_ == nullptr) {
+    unembed_sequential(x, weights_.tokEmb.data(), logits, config.vocabSize, config.dModel);
+  } else {
+    unembed_parallel(*pool_, x, weights_.tokEmb.data(), logits, config.vocabSize, config.dModel, minStripWork_);
+  }
+}
 
 size_t kvCacheBytes(const ModelConfig& config, int capacity) {
   return 2 * static_cast<size_t>(config.numLayers) * static_cast<size_t>(config.numHeads) *
@@ -51,7 +71,7 @@ size_t KvCache::sizeInBytes() const {
   return floats * sizeof(float);
 }
 
-CpuEngine::CpuEngine(const ModelWeights& weights) : weights_(weights) {
+CpuEngine::CpuEngine(const ModelWeights& weights, ThreadPool* pool) : weights_(weights), pool_(pool) {
   validateConfig(weights.config);
 }
 
@@ -112,7 +132,9 @@ void CpuEngine::runLayers(std::vector<float>& x, int numTokens, KvCache& cache) 
   std::vector<float> projected(rowsOfModel);
   std::vector<float> hidden(4 * rowsOfModel);
   std::vector<float> mlp_out(rowsOfModel);
-  std::vector<float> scores(static_cast<size_t>(first_position + numTokens));
+  // Scratch of attention: one row for the sequential function, one row per worker for the parallel one.
+  const size_t scoresPerRow = static_cast<size_t>(first_position + numTokens);
+  std::vector<float> scores(scoresPerRow * (pool_ != nullptr ? pool_->size() : 1));
 
   for (int layer = 0; layer < config.numLayers; ++layer) {
     const LayerWeights& w = weights_.layers[static_cast<size_t>(layer)];
@@ -135,9 +157,19 @@ void CpuEngine::runLayers(std::vector<float>& x, int numTokens, KvCache& cache) 
     split_qkv_sequential(qkv.data(), q.data(), cache.keys[static_cast<size_t>(layer)].data(),
                          cache.values[static_cast<size_t>(layer)].data(), numTokens, first_position, cache.capacity,
                          config.numHeads, head_dim);
-    attention_sequential(q.data(), cache.keys[static_cast<size_t>(layer)].data(),
-                         cache.values[static_cast<size_t>(layer)].data(), attention_out.data(), scores.data(), numTokens,
-                         first_position, cache.capacity, config.numHeads, head_dim, config.window);
+    // Work of the layer: every query row against every position of the cache seen so far, both products
+    // (q . k and p . v), counted without the causal half or the window: a rough size, not an exact count.
+    const double attentionWork = 2.0 * numTokens * config.numHeads * static_cast<double>(first_position + numTokens) *
+                                 head_dim;
+    if (pool_ == nullptr || attentionWork < parallelAttentionMinWork_) {
+      attention_sequential(q.data(), cache.keys[static_cast<size_t>(layer)].data(),
+                           cache.values[static_cast<size_t>(layer)].data(), attention_out.data(), scores.data(),
+                           numTokens, first_position, cache.capacity, config.numHeads, head_dim, config.window);
+    } else {
+      attention_parallel(*pool_, q.data(), cache.keys[static_cast<size_t>(layer)].data(),
+                         cache.values[static_cast<size_t>(layer)].data(), attention_out.data(), scores.data(),
+                         numTokens, first_position, cache.capacity, config.numHeads, head_dim, config.window);
+    }
     applyLinear(attention_out.data(), w.projWeight, w.projBias, projected.data(), numTokens, d_model, d_model);
     residual_add_sequential(x.data(), projected.data(), numTokens * d_model);
 
@@ -159,7 +191,7 @@ std::vector<float> CpuEngine::lastLogits(const std::vector<float>& x, int numTok
                         weights_.lnFWeight.data(), weights_.lnFBias.data(), normed.data(), 1, config.dModel,
                         LAYERNORM_EPS);
   std::vector<float> logits(static_cast<size_t>(config.vocabSize));
-  unembed_sequential(normed.data(), weights_.tokEmb.data(), logits.data(), config.vocabSize, config.dModel);
+  applyUnembed(normed.data(), logits.data());
   return logits;
 }
 
@@ -180,9 +212,8 @@ std::vector<float> CpuEngine::forward(const std::vector<uint16_t>& tokens) const
                         config.dModel, LAYERNORM_EPS);
   std::vector<float> logits(static_cast<size_t>(numTokens) * static_cast<size_t>(config.vocabSize));
   for (int t = 0; t < numTokens; ++t) {
-    unembed_sequential(&normed[static_cast<size_t>(t) * static_cast<size_t>(config.dModel)], weights_.tokEmb.data(),
-                       &logits[static_cast<size_t>(t) * static_cast<size_t>(config.vocabSize)], config.vocabSize,
-                       config.dModel);
+    applyUnembed(&normed[static_cast<size_t>(t) * static_cast<size_t>(config.dModel)],
+                 &logits[static_cast<size_t>(t) * static_cast<size_t>(config.vocabSize)]);
   }
   return logits;
 }

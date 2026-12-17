@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Benchmarks of our own implementation, sequential CPU version (label "cpu-seq"): the counterpart of
-# scripts/bench_torch.sh, with the same CSV columns so the tables can be joined.
+# Benchmarks of our own implementation on the CPU: the sequential version (label "cpu-seq") by default, or
+# the multithreaded one ("cpu-mt-N") with --sweep. The counterpart of scripts/bench_torch.sh, with the same CSV
+# columns (plus "threads") so the tables can be joined.
 #
 #   - tokenizer: BPE training for 256, 512 and 768 merges on the whole corpus (768 is S6) and encoding speed.
 #   - sampling:  S5, top-p 0.9 over rows of 1024 logits, batch 1 and 64.
@@ -25,26 +26,80 @@
 # Outputs: results/ours/cpu_seq/{environment.txt, <group>.csv, <group>.log, all.csv}; the logs pass through
 # scripts/sanitize_paths.sh so they do not carry the paths of this machine.
 #
-# Usage: scripts/bench_ours.sh [--plan-only]
-# Environment: BENCH_BUDGET_SECONDS (default 150), BENCH_OUT_DIR (default results/ours/cpu_seq), BENCH_ONLY (group filter).
+# Thread sweep (CPU-mt, assignment 6.1: the best thread count AND the whole sweep):
+#   scripts/bench_ours.sh --sweep
+# repeats the groups tokenizer, engine_trained and engine_scale_1024x12 (the sampling and the other scaling
+# models add nothing about thread scaling) with 1, 2, 4, 6, 8, 12 and 16 threads and writes
+# results/ours/cpu_mt/threads_<N>/ and results/ours/cpu_mt/all.csv. 1 thread is the sequential code without a
+# pool, measured again in the same session so that every point of the curve sees the same machine. 16 is the
+# number of logical CPUs of the i7-13620H and must be in the sweep: with no free core, one hiccup of the system
+# makes all the workers wait (decisiones.md, E2). BENCH_THREADS=N measures a single count.
+#
+# Usage: scripts/bench_ours.sh [--plan-only] [--sweep]
+# Environment: BENCH_BUDGET_SECONDS (default 150), BENCH_OUT_DIR (default results/ours/cpu_seq), BENCH_ONLY (group filter),
+#              BENCH_THREADS (CPU threads of the engine and the tokenizer groups, default 1).
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 plan_only=0
+sweep=0
 for argument in "$@"; do
   case "${argument}" in
     --plan-only) plan_only=1 ;;
-    *) echo "usage: $0 [--plan-only]" >&2; exit 2 ;;
+    --sweep) sweep=1 ;;
+    *) echo "usage: $0 [--plan-only] [--sweep]" >&2; exit 2 ;;
   esac
 done
+
+sweep_threads=(1 2 4 6 8 12 16)
+sweep_dir="results/ours/cpu_mt"
+if (( sweep )); then
+  # One full run of this script per thread count (each with its own probe, plan and quiet-machine wait).
+  plan_option=()
+  if (( plan_only )); then
+    plan_option=(--plan-only)
+  fi
+  mkdir -p "${sweep_dir}"
+  for threads in "${sweep_threads[@]}"; do
+    echo "==== sweep: ${threads} thread(s)"
+    BENCH_THREADS="${threads}" BENCH_OUT_DIR="${sweep_dir}/threads_${threads}" \
+      BENCH_ONLY="${BENCH_ONLY:-^(tokenizer|engine_trained|engine_scale_1024x12)\$}" \
+      "$0" "${plan_option[@]}"
+  done
+  if (( ! plan_only )); then
+    first=1
+    for threads in "${sweep_threads[@]}"; do
+      if (( first )); then
+        head -1 "${sweep_dir}/threads_${threads}/all.csv" > "${sweep_dir}/all.csv"
+        first=0
+      fi
+      tail -n +2 "${sweep_dir}/threads_${threads}/all.csv" >> "${sweep_dir}/all.csv"
+    done
+    echo "== sweep done: ${sweep_dir}/all.csv"
+  fi
+  exit 0
+fi
 
 budget_seconds="${BENCH_BUDGET_SECONDS:-150}"
 max_runs=10
 min_runs=3
 warmup_runs=3
 build_dir="build-bench"
+threads="${BENCH_THREADS:-1}"
+if ! [[ "${threads}" =~ ^[0-9]+$ ]] || (( threads < 1 || threads > 256 )); then
+  echo "error: BENCH_THREADS must be between 1 and 256" >&2
+  exit 2
+fi
 out_dir="${BENCH_OUT_DIR:-results/ours/cpu_seq}"
+
+# CPU threads of a group: only the tokenizer and the engine have a multithreaded version.
+threads_option() {
+  case "$1" in
+    bench_tokenizer|bench_engine) echo "--threads ${threads}" ;;
+    *) echo "" ;;
+  esac
+}
 
 # One line per group: name|executable|extra arguments. The name is also the name of its CSV and log.
 groups=(
@@ -108,7 +163,7 @@ measure_total=0
 for group in "${groups[@]}"; do
   IFS='|' read -r name executable arguments <<< "${group}"
   # shellcheck disable=SC2086  # the arguments are words on purpose
-  "${build_dir}/${executable}" ${arguments} --probe 1 > "${plan_dir}/${name}.out"
+  "${build_dir}/${executable}" ${arguments} $(threads_option "${executable}") --probe 1 > "${plan_dir}/${name}.out"
   grep '^PROBE ' "${plan_dir}/${name}.out" > "${plan_dir}/${name}.probe" || true
   awk -v budget="${budget_seconds}" -v max_runs="${max_runs}" -v min_runs="${min_runs}" -v warmup="${warmup_runs}" \
       -v group_name="${name}" -v plan_dir="${plan_dir}" '
@@ -149,6 +204,7 @@ rm -f "${out_dir}"/*.csv "${out_dir}"/*.log
   echo "date: $(date -Iseconds)"
   echo "cpu: $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | sed 's/^ //')"
   echo "logical cpus: $(nproc)"
+  echo "cpu threads of engine and tokenizer: ${threads} (1 = sequential code without a pool)"
   echo "os: $(uname -sr)"
   echo "compiler: $(c++ --version | head -1)"
   echo "build type: Release, flags: $(grep '^CMAKE_CXX_FLAGS_RELEASE:' "${build_dir}/CMakeCache.txt" | cut -d= -f2)"
@@ -168,7 +224,7 @@ for group in "${groups[@]}"; do
   wait_for_quiet_machine
   echo "== ${name}: load before $(cut -d' ' -f1-3 /proc/loadavg)" | tee "${out_dir}/${name}.log"
   # shellcheck disable=SC2086
-  "${build_dir}/${executable}" --runs "${max_runs}" --warmup "${warmup_runs}" ${arguments} "${case_runs_option[@]}" \
+  "${build_dir}/${executable}" --runs "${max_runs}" --warmup "${warmup_runs}" ${arguments} $(threads_option "${executable}") "${case_runs_option[@]}" \
       --csv "${out_dir}/${name}.csv" 2>&1 | scripts/sanitize_paths.sh | tee -a "${out_dir}/${name}.log"
   echo "== ${name}: load after $(cut -d' ' -f1-3 /proc/loadavg)" | tee -a "${out_dir}/${name}.log"
 done

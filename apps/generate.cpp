@@ -1,9 +1,9 @@
-// Generates text with the sequential CPU engine. By default it is greedy (always the most probable
-// token); --temperature, --top-k and --top-p switch to sampling.
+// Generates text with the CPU engine (sequential, or multithreaded with --threads). By default it is greedy
+// (always the most probable token); --temperature, --top-k and --top-p switch to sampling.
 //
 //   generate --weights export/trained/weights.bin --merges data/tokenizer/merges.txt
 //            --prompt "En el principio" --tokens 50
-//            [--temperature 0.8] [--top-k 40] [--top-p 0.9] [--seed 1]
+//            [--temperature 0.8] [--top-k 40] [--top-p 0.9] [--seed 1] [--threads 1]
 //
 // Prints the prompt followed by the generated text, then the sampling settings, the time of the prefill
 // and the time per generated token after the first (one decode step plus its sampling).
@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -29,6 +30,8 @@ struct Options {
   std::string mergesPath = "data/tokenizer/merges.txt";
   std::string prompt = "En el principio";
   int numTokens = 50;
+  // 1 = sequential engine without a pool (the CPU-seq baseline); N > 1 = pool of N workers (CPU-mt).
+  int threads = 1;
   // Temperature 0 is greedy: without sampling options the output is the argmax of every step.
   tinyllm::SamplingParams sampling = [] {
     tinyllm::SamplingParams params;
@@ -40,12 +43,13 @@ struct Options {
 // Bounds for the numbers of the command line; the sampler and the context check the rest.
 constexpr long MAX_NEW_TOKENS = 1000000;
 constexpr long MAX_TOP_K = 1000000;
+constexpr long MAX_THREADS = 256;
 constexpr float MAX_SAMPLING_NUMBER = 1e6f;
 
 [[noreturn]] void printUsageAndExit() {
   std::fprintf(stderr,
                "usage: generate [--weights PATH] [--merges PATH] [--prompt TEXT] [--tokens COUNT]\n"
-               "                [--temperature T] [--top-k K] [--top-p P] [--seed N]\n");
+               "                [--temperature T] [--top-k K] [--top-p P] [--seed N] [--threads N]\n");
   std::exit(2);
 }
 
@@ -71,6 +75,8 @@ Options parseOptions(int argumentCount, char** arguments) {
       options.sampling.topK = static_cast<int>(cli::parseInteger(name, value, 0, MAX_TOP_K));
     } else if (name == "--top-p") {
       options.sampling.topP = cli::parseFloat(name, value, 0.0f, MAX_SAMPLING_NUMBER);
+    } else if (name == "--threads") {
+      options.threads = static_cast<int>(cli::parseInteger(name, value, 1, MAX_THREADS));
     } else if (name == "--seed") {
       options.sampling.seed = cli::parseUnsigned(name, value, UINT32_MAX);
     } else {
@@ -117,7 +123,12 @@ int main(int argumentCount, char** arguments) {
     }
 
     tinyllm::Sampler sampler(options.sampling);  // throws on an invalid temperature, top-k or top-p
-    const tinyllm::CpuEngine engine(weights);
+    // The pool lives as long as the engine; with 1 thread there is no pool at all (pure CPU-seq).
+    std::unique_ptr<tinyllm::ThreadPool> pool;
+    if (options.threads > 1) {
+      pool = std::make_unique<tinyllm::ThreadPool>(static_cast<size_t>(options.threads));
+    }
+    const tinyllm::CpuEngine engine(weights, pool.get());
     tinyllm::KvCache cache = engine.newCache();
 
     const auto prefillStart = std::chrono::steady_clock::now();
@@ -153,6 +164,7 @@ int main(int argumentCount, char** arguments) {
                   options.sampling.temperature, options.sampling.topK, options.sampling.topP,
                   static_cast<unsigned>(options.sampling.seed));
     }
+    std::printf("threads:            %zu%s\n", engine.threads(), engine.threads() == 1 ? " (sequential engine)" : "");
     std::printf("prefill:            %.2f ms (%.2f ms per prompt token)\n", prefillMilliseconds,
                 prefillMilliseconds / promptLength);
     if (decodeSteps > 0) {

@@ -58,6 +58,9 @@ expect 2 "--tokens" "${generate}" --weights "${work}/weights.bin" --merges "${wo
 expect 2 "--seed" "${generate}" --weights "${work}/weights.bin" --merges "${work}/merges.txt" --seed -1
 expect 2 "--temperature" "${generate}" --weights "${work}/weights.bin" --merges "${work}/merges.txt" --temperature nan
 expect 2 "--top-p" "${generate}" --weights "${work}/weights.bin" --merges "${work}/merges.txt" --top-p x
+expect 2 "--threads" "${generate}" --weights "${work}/weights.bin" --merges "${work}/merges.txt" --threads 0
+expect 2 "--threads" "${generate}" --weights "${work}/weights.bin" --merges "${work}/merges.txt" --threads abc
+expect 2 "--threads" "${generate}" --weights "${work}/weights.bin" --merges "${work}/merges.txt" --threads 100000
 expect 2 "usage" "${generate}" --unknown-option 1
 expect 2 "usage" "${generate}" --tokens
 
@@ -71,6 +74,13 @@ else
   echo "ok:   generate keeps the 0 bytes of the generated text"
 fi
 
+# The same run with a pool of 3 workers: it must work and print the number of threads.
+expect 0 "" "${generate}" --weights "${work}/weights.bin" --merges "${work}/merges.txt" --prompt "a" --tokens 2 --threads 3
+if ! grep -q "threads:  *3" "${work}/stdout"; then
+  echo "FAIL: generate --threads 3 did not report 3 threads"
+  failures=$((failures + 1))
+fi
+
 echo "--- train_tokenizer"
 printf 'abababab abababab\n' >"${work}/corpus.txt"
 : >"${work}/empty.txt"
@@ -79,6 +89,8 @@ expect 1 "cannot open" "${train_tokenizer}" --corpus "${work}/missing.txt" --out
 expect 2 "--merges" "${train_tokenizer}" --corpus "${work}/corpus.txt" --merges abc --out-dir "${work}/out_abc"
 expect 2 "--merges" "${train_tokenizer}" --corpus "${work}/corpus.txt" --merges -5 --out-dir "${work}/out_negative"
 expect 2 "--merges" "${train_tokenizer}" --corpus "${work}/corpus.txt" --merges 99999 --out-dir "${work}/out_large"
+expect 2 "--threads" "${train_tokenizer}" --corpus "${work}/corpus.txt" --threads 0 --out-dir "${work}/out_threads0"
+expect 2 "--threads" "${train_tokenizer}" --corpus "${work}/corpus.txt" --threads x --out-dir "${work}/out_threadsx"
 expect 1 "at least" "${train_tokenizer}" --corpus "${work}/empty.txt" --out-dir "${work}/out_empty"
 expect 1 "at least" "${train_tokenizer}" --corpus "${work}/one_byte.txt" --out-dir "${work}/out_one"
 if [[ -e "${work}/out_empty" || -e "${work}/out_one" || -e "${work}/out_abc" ]]; then
@@ -89,6 +101,14 @@ expect 0 "" "${train_tokenizer}" --corpus "${work}/corpus.txt" --merges 4 --out-
 for produced in tokenizer/merges.txt tokenizer/vocab.txt train.bin val.bin; do
   if [[ ! -e "${work}/out_ok/${produced}" ]]; then
     echo "FAIL: train_tokenizer did not write ${produced}"
+    failures=$((failures + 1))
+  fi
+done
+# The multithreaded run writes exactly the same files as the sequential one.
+expect 0 "" "${train_tokenizer}" --corpus "${work}/corpus.txt" --merges 4 --threads 4 --out-dir "${work}/out_mt"
+for produced in tokenizer/merges.txt tokenizer/vocab.txt train.bin val.bin; do
+  if ! cmp -s "${work}/out_ok/${produced}" "${work}/out_mt/${produced}"; then
+    echo "FAIL: train_tokenizer --threads 4 wrote a different ${produced}"
     failures=$((failures + 1))
   fi
 done

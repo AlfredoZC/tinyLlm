@@ -1,7 +1,7 @@
 #pragma once
 
-// Byte-level BPE tokenizer, single-threaded CPU version. It is the reference: the
-// multithreaded CPU and the CUDA trainers must learn exactly the same merges.
+// Byte-level BPE tokenizer. The sequential functions are the reference (CPU-seq); the _parallel versions
+// (CPU-mt, thread pool) and the CUDA trainers must learn exactly the same merges and tokens.
 //
 // Rules that make the result reproducible (and independent of scan order):
 //   - The vocabulary starts with the 256 byte values; text is read as raw bytes.
@@ -12,10 +12,11 @@
 //   - Training stops early when the best pair appears fewer than 2 times.
 
 #include <cstddef>
-#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
+
+#include "parallel/thread_pool.h"
 
 namespace tinyllm {
 
@@ -81,8 +82,47 @@ PairCount find_best_pair_sequential(const unsigned int* pair_counts, unsigned in
 unsigned int merge_pair_sequential(const TokenId* input, TokenId* output, unsigned int num_tokens, TokenId left,
                                    TokenId right, TokenId new_token);
 
-// Learns up to mergeCount merges from the text (stops early by the rule above).
-TrainingResult trainBpe(const std::string& text, unsigned int mergeCount);
+// ---- Multithreaded versions (CPU-mt) ----
+// Each one gives EXACTLY the result of its sequential twin, for any number of threads (the tests
+// compare them with ==), so the training of the multithreaded CPU learns the same merges.
+//   count_pairs_parallel     private histogram per strip + one combine   10_data_parallelism/example_61.cpp (c),
+//                            strips as in example_58.cpp
+//   find_best_pair_parallel  max reduction with one partial result per    09_task_parallelism/example_56.cpp
+//                            strip, combined at the end (pair_beats is    (associative operator),
+//                            a total order, so the order does not matter)  example_58.cpp strips
+//   merge_pair_parallel      count, scan, scatter                         09_task_parallelism/example_54.cpp
+//                            (3-phase scan). New (not in the course): the merge is non-overlapping, so a
+//                            strip must know whether its first token was already used by a pair that
+//                            started in the previous strip; see the .cpp.
+// A strip is never smaller than min_strip_tokens (fewer strips than workers on short inputs, one worker
+// for a tiny one): every strip costs about 6 us of synchronization and a pass over 262144 tokens takes about
+// 50 us. The value comes from the measurement of decisiones.md E6 (training of 768 merges and encoding of the
+// corpus with 16384 ... 524288). The tests pass small values to force strip boundaries inside small crafted texts.
+constexpr unsigned int MIN_STRIP_TOKENS = 1u << 18;
+
+// The private tables of count_pairs_parallel. They are allocated once (strips x vocab^2 entries) and
+// reused in every round, like the buffers of trainBpe: 16 strips and vocabulary 1024 are 64 MB.
+struct PairCountWorkspace {
+  std::vector<std::vector<unsigned int>> tables;
+};
+
+// Same contract as count_pairs_sequential: adds into pair_counts (zeroed by the caller).
+void count_pairs_parallel(ThreadPool& pool, const TokenId* tokens, unsigned int num_tokens, unsigned int vocab_size,
+                          unsigned int* pair_counts, PairCountWorkspace& workspace,
+                          unsigned int min_strip_tokens = MIN_STRIP_TOKENS);
+
+// Same result as find_best_pair_sequential (including the tie-break of pair_beats).
+PairCount find_best_pair_parallel(ThreadPool& pool, const unsigned int* pair_counts, unsigned int vocab_size);
+
+// Same output and return value as merge_pair_sequential. input and output must not overlap.
+unsigned int merge_pair_parallel(ThreadPool& pool, const TokenId* input, TokenId* output, unsigned int num_tokens,
+                                 TokenId left, TokenId right, TokenId new_token,
+                                 unsigned int min_strip_tokens = MIN_STRIP_TOKENS);
+
+// Learns up to mergeCount merges from the text (stops early by the rule above). With a pool the three
+// steps of each round run in parallel; the result is identical for any pool size (nullptr = sequential).
+TrainingResult trainBpe(const std::string& text, unsigned int mergeCount, ThreadPool* pool = nullptr,
+                        unsigned int min_strip_tokens = MIN_STRIP_TOKENS);
 
 // ---- Using the learned merges ----
 
@@ -96,8 +136,10 @@ class BpeTokenizer {
   const std::vector<MergeRule>& merges() const { return merges_; }
   unsigned int vocabSize() const { return NUM_BYTE_TOKENS + static_cast<unsigned int>(merges_.size()); }
 
-  // Applies every learned merge, in learned order, each as one full pass over the sequence.
-  std::vector<TokenId> encode(const std::string& text) const;
+  // Applies every learned merge, in learned order, each as one full pass over the sequence. With a pool
+  // each pass is merge_pair_parallel, so the tokens are identical for any number of threads.
+  std::vector<TokenId> encode(const std::string& text, ThreadPool* pool = nullptr,
+                              unsigned int min_strip_tokens = MIN_STRIP_TOKENS) const;
 
   // Joins the bytes of all tokens first. Throws std::out_of_range for an unknown token id.
   // A single token can hold half of a UTF-8 character, so never decode token by token.

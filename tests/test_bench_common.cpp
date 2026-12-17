@@ -1,6 +1,8 @@
 // Tests of the timing helper used by the benchmarks (bench/bench_common.h): the median and the
 // spread must be right, because every number of the results tables comes out of them.
 
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -90,6 +92,36 @@ TEST(case_runs_reject_a_malformed_item) {
     thrown = true;
   }
   EXPECT_TRUE(thrown);
+}
+
+TEST(cpu_mode_names_the_implementation_by_its_thread_count) {
+  EXPECT_TRUE(tinyllm::bench::cpuMode(1) == "cpu-seq");
+  EXPECT_TRUE(tinyllm::bench::cpuMode(8) == "cpu-mt-8");
+  EXPECT_TRUE(tinyllm::bench::cpuMode(1, "-nokv") == "cpu-seq-nokv");
+  EXPECT_TRUE(tinyllm::bench::cpuMode(16, "-nokv") == "cpu-mt-16-nokv");
+}
+
+TEST(csv_rows_end_with_the_thread_count_and_the_header_names_the_column) {
+  const std::string path = (std::filesystem::temp_directory_path() / "tinyllm_test_bench_threads.csv").string();
+  std::filesystem::remove(path);
+  tinyllm::bench::ResultTable table;
+  Stats stats;
+  stats.median = 2.0;
+  stats.min = 1.5;
+  stats.max = 3.0;
+  stats.runs = 7;
+  table.add("S1", "batch 1, context 32", "cpu-mt-8", stats, "ms/token", 8);
+  table.add("S1", "batch 1, context 32", "cpu-seq", stats, "ms/token");  // default: 1 thread
+  table.appendToCsv(path);
+  std::ifstream file(path);
+  std::string header, mt, seq;
+  std::getline(file, header);
+  std::getline(file, mt);
+  std::getline(file, seq);
+  std::filesystem::remove(path);
+  EXPECT_TRUE(header == "scenario,case,mode,median,min,max,unit,runs,threads");
+  EXPECT_TRUE(mt == "S1,\"batch 1, context 32\",cpu-mt-8,2.0000,1.5000,3.0000,ms/token,7,8");
+  EXPECT_TRUE(seq == "S1,\"batch 1, context 32\",cpu-seq,2.0000,1.5000,3.0000,ms/token,7,1");
 }
 
 }  // namespace
