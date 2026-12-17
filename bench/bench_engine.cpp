@@ -25,13 +25,17 @@
 // on which token ids go in, so this only makes the runs match what generate prints; if the model has a smaller
 // vocabulary than the tokens of val.bin (the tiny test models), the ids are taken modulo the vocabulary.
 //
-// Batch 16 of S2 needs batched decode, which the engine does not have yet: it is reported as pending.
+// --device gpu [--impl naive|optimized] (a build with -DUSE_CUDA=ON) times the GPU engine with the same parts and cases,
+// mode "gpu-naive" or "gpu-opt" (threads 1). Its times are end to end as the server would see them: they include the
+// copy of the token to the device and of the logits back, and the wait for the kernels. The batched decode of S2 (batch
+// 16) and the batch sweep are in bench_gpu_engine.
 
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <functional>
 #include <memory>
 #include <set>
 #include <string>
@@ -39,6 +43,9 @@
 
 #include "bench_common.h"
 #include "model/cpu_engine.h"
+#ifdef USE_CUDA
+#include "model/gpu_engine.h"
+#endif
 #include "model/weights.h"
 #include "sampling/sampler.h"
 #include "tokenizer/bpe_tokenizer.h"
@@ -58,13 +65,18 @@ struct Options {
   std::string only = "prefill,decode,sampled";
   std::string lengths;  // empty: the default list of each part
   int threads = 1;      // 1: sequential engine without a pool
+  bool threadsGiven = false;
+  std::string device = "cpu";
+  std::string impl = "optimized";
+  bool implGiven = false;
 };
 
 [[noreturn]] void printUsageAndExit() {
   std::fprintf(stderr,
                "usage: bench_engine [--export DIR] [--only prefill,decode,sampled,nokv] [--lengths 32,128,...]\n"
                "                    [--val PATH] [--runs N] [--warmup N] [--csv PATH] [--probe 0|1]\n"
-               "                    [--case-runs key=N,...] [--threads N]\n");
+               "                    [--case-runs key=N,...] [--threads N]\n"
+               "                    [--device cpu|gpu] [--impl naive|optimized]\n");
   std::exit(2);
 }
 
@@ -143,6 +155,20 @@ int main(int argumentCount, char** arguments) {
           std::fprintf(stderr, "--threads must be between 1 and 256\n");
           return 2;
         }
+        options.threadsGiven = true;
+      } else if (name == "--device") {
+        if (value != "cpu" && value != "gpu") {
+          std::fprintf(stderr, "--device must be cpu or gpu\n");
+          return 2;
+        }
+        options.device = value;
+      } else if (name == "--impl") {
+        if (value != "naive" && value != "optimized") {
+          std::fprintf(stderr, "--impl must be naive or optimized\n");
+          return 2;
+        }
+        options.impl = value;
+        options.implGiven = true;
       } else if (!tinyllm::bench::parseCommonOption(name, value, options.common)) {
         printUsageAndExit();
       }
@@ -152,15 +178,77 @@ int main(int argumentCount, char** arguments) {
 
     const tinyllm::ModelWeights weights = tinyllm::loadWeights(options.exportDir + "/weights.bin");
     const tinyllm::ModelConfig& config = weights.config;
+    if (options.device == "gpu" && options.threadsGiven) {
+      std::fprintf(stderr, "--threads is for the CPU engine; it cannot be combined with --device gpu\n");
+      return 2;
+    }
+    if (options.device == "cpu" && options.implGiven) {
+      std::fprintf(stderr, "--impl selects the GPU kernels; it needs --device gpu\n");
+      return 2;
+    }
+#ifndef USE_CUDA
+    if (options.device == "gpu") {
+      // Without CUDA the kernels run emulated with threads and the times mean nothing: refuse instead of writing
+      // false rows to the CSV.
+      std::fprintf(stderr, "--device gpu needs a build with -DUSE_CUDA=ON\n");
+      return 2;
+    }
+#endif
+
+    // The two engines behind the same steps: forget the sequence and keep `length` positions (setLength: only the
+    // length changes, the K and V of the positions below it stay), prefill, one decode step, and the forward pass
+    // without a cache.
+    std::function<void(int)> setLength;
+    std::function<void(const std::vector<uint16_t>&)> prefill;
+    std::function<void(uint16_t)> decodeStepRun;
+    std::function<std::vector<float>(uint16_t)> decodeStepLogits;
+    std::function<void(const std::vector<uint16_t>&)> forwardLast;
+    int threads = 1;
+    std::string implementation;
+    std::string implementationNoCache;
     // The pool lives as long as the engine; with 1 thread there is no pool at all (pure CPU-seq).
     std::unique_ptr<tinyllm::ThreadPool> pool;
-    if (options.threads > 1) {
-      pool = std::make_unique<tinyllm::ThreadPool>(static_cast<size_t>(options.threads));
+    std::unique_ptr<tinyllm::CpuEngine> cpuEngine;
+    tinyllm::KvCache cache;
+#ifdef USE_CUDA
+    std::unique_ptr<tinyllm::GpuEngine> gpuEngine;
+    int gpuSlot = 0;
+#endif
+    if (options.device == "cpu") {
+      if (options.threads > 1) {
+        pool = std::make_unique<tinyllm::ThreadPool>(static_cast<size_t>(options.threads));
+      }
+      cpuEngine = std::make_unique<tinyllm::CpuEngine>(weights, pool.get());
+      threads = static_cast<int>(cpuEngine->threads());
+      implementation = tinyllm::bench::cpuMode(threads);
+      implementationNoCache = tinyllm::bench::cpuMode(threads, "-nokv");
+      cache = cpuEngine->newCache();
+      setLength = [&](int length) { cache.length = length; };
+      prefill = [&](const std::vector<uint16_t>& prompt) {
+        cache.length = 0;
+        cpuEngine->prefill(prompt, cache);
+      };
+      decodeStepRun = [&](uint16_t token) { cpuEngine->decodeStep(token, cache); };
+      decodeStepLogits = [&](uint16_t token) { return cpuEngine->decodeStep(token, cache); };
+      forwardLast = [&](const std::vector<uint16_t>& tokens) { cpuEngine->forwardLastLogits(tokens); };
+    } else {
+#ifdef USE_CUDA
+      tinyllm::GpuEngineOptions gpuOptions;
+      gpuOptions.impl = options.impl == "naive" ? tinyllm::GpuImpl::Naive : tinyllm::GpuImpl::Optimized;
+      gpuEngine = std::make_unique<tinyllm::GpuEngine>(weights, gpuOptions);
+      gpuSlot = gpuEngine->acquireSlot();
+      implementation = options.impl == "naive" ? "gpu-naive" : "gpu-opt";
+      implementationNoCache = implementation + "-nokv";
+      setLength = [&](int length) { gpuEngine->setSlotLength(gpuSlot, length); };
+      prefill = [&](const std::vector<uint16_t>& prompt) {
+        gpuEngine->resetSlot(gpuSlot);
+        gpuEngine->prefill(prompt, gpuSlot);
+      };
+      decodeStepRun = [&](uint16_t token) { gpuEngine->decodeStep(token, gpuSlot); };
+      decodeStepLogits = [&](uint16_t token) { return gpuEngine->decodeStep(token, gpuSlot); };
+      forwardLast = [&](const std::vector<uint16_t>& tokens) { gpuEngine->forwardLastLogits(tokens); };
+#endif
     }
-    const tinyllm::CpuEngine engine(weights, pool.get());
-    const int threads = static_cast<int>(engine.threads());
-    const std::string implementation = tinyllm::bench::cpuMode(threads);
-    const std::string implementationNoCache = tinyllm::bench::cpuMode(threads, "-nokv");
     std::printf("threads: %d (%s)\n", threads, implementation.c_str());
     std::printf("model %s: vocab %d, d_model %d, %d layers, %d heads, context %d, window %d, %zu parameters\n",
                 model.c_str(), config.vocabSize, config.dModel, config.numLayers, config.numHeads, config.context,
@@ -190,14 +278,13 @@ int main(int argumentCount, char** arguments) {
     const std::string prefix = model + ": ";
 
     ResultTable table;
-    tinyllm::KvCache cache = engine.newCache();
 
     if (contains(options.only, "prefill")) {
       for (const int length : lengths) {
         const std::vector<uint16_t> prompt = firstTokens(length);
         const Stats stats = tinyllm::bench::measureCase(
-            "prefill:" + std::to_string(length), common, [&] { cache.length = 0; },
-            [&] { engine.prefill(prompt, cache); });
+            "prefill:" + std::to_string(length), common, [&] { setLength(0); },
+            [&] { prefill(prompt); });
         if (!common.probe) {
           const bool scoreboard = isLargestScale && (length == 512 || length == 2048);
           table.add(scoreboard ? "S3" : "prefill", (scoreboard ? "" : prefix) + "prompt " + std::to_string(length),
@@ -227,8 +314,7 @@ int main(int argumentCount, char** arguments) {
       for (const int length : sampledLengths) longestDecodeContext = std::max(longestDecodeContext, length);
     }
     if (longestDecodeContext >= 2) {
-      cache.length = 0;
-      engine.prefill(firstTokens(longestDecodeContext - 1), cache);
+      prefill(firstTokens(longestDecodeContext - 1));
     }
 
     // One decode step at position length - 1: before every run the cache length is put back to length - 1
@@ -237,11 +323,13 @@ int main(int argumentCount, char** arguments) {
       const uint16_t token = promptPool[static_cast<size_t>(length - 1)];
       const int vocabSize = config.vocabSize;
       return tinyllm::bench::measureCase(
-          part + ":" + std::to_string(length), common, [&] { cache.length = length - 1; },
+          part + ":" + std::to_string(length), common, [&] { setLength(length - 1); },
           [&] {
-            const std::vector<float> logits = engine.decodeStep(token, cache);
             if (withSampling) {
+              const std::vector<float> logits = decodeStepLogits(token);
               sampler->sample(logits.data(), vocabSize);
+            } else {
+              decodeStepRun(token);
             }
           });
     };
@@ -275,7 +363,7 @@ int main(int argumentCount, char** arguments) {
         }
       }
       if (isLargestScale) {
-        std::printf("  S2   batch 16, context 2048: pending (batched decode is not implemented in the engine yet)\n");
+        std::printf("  S2   batch 16, context 2048: see bench_gpu_engine (batched decode is a GPU engine feature)\n");
       }
     }
 
@@ -283,7 +371,7 @@ int main(int argumentCount, char** arguments) {
       for (const int length : lengths) {
         const std::vector<uint16_t> tokens = firstTokens(length);
         const Stats stats = tinyllm::bench::measureCase(
-            "nokv:" + std::to_string(length), common, [] {}, [&] { engine.forwardLastLogits(tokens); });
+            "nokv:" + std::to_string(length), common, [] {}, [&] { forwardLast(tokens); });
         if (!common.probe) {
           table.add("decode-nokv", prefix + "batch 1, context " + std::to_string(length), implementationNoCache,
                     stats, "ms/token", threads);

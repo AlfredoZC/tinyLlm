@@ -84,7 +84,7 @@ Generate text with the CPU engine (greedy by default; `--temperature`, `--top-k`
     build/generate --weights export/trained/weights.bin --merges data/tokenizer/merges.txt \
                    --prompt "En el principio" --tokens 50 --temperature 0.8 --top-k 40 --seed 1
 
-`generate` also takes `--threads N` (the multithreaded engine, CPU-mt; the logits are bit-identical to the sequential ones).
+`generate` also takes `--threads N` (the multithreaded engine, CPU-mt; the logits are bit-identical to the sequential ones) and `--device gpu --impl naive|optimized` (the GPU engine, a build with `-DUSE_CUDA=ON` only).
 
 ## Folder map
 

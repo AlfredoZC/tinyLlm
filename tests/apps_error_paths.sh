@@ -81,6 +81,31 @@ if ! grep -q "threads:  *3" "${work}/stdout"; then
   failures=$((failures + 1))
 fi
 
+# --device and --impl: bad values are a command-line mistake; the GPU engine exists only in a build with -DUSE_CUDA=ON.
+expect 2 "--device" "${generate}" --weights "${work}/weights.bin" --merges "${work}/merges.txt" --device tpu
+expect 2 "--impl" "${generate}" --weights "${work}/weights.bin" --merges "${work}/merges.txt" --device gpu --impl fast
+expect 2 "--device gpu" "${generate}" --weights "${work}/weights.bin" --merges "${work}/merges.txt" --impl naive
+expect 2 "--device" "${generate}" --device
+actual_code=0
+"${generate}" --weights "${work}/weights.bin" --merges "${work}/merges.txt" --prompt "a" --tokens 2 --device gpu \
+  >"${work}/stdout" 2>"${work}/stderr" || actual_code=$?
+has_cuda=1
+if [[ "${actual_code}" -eq 2 ]] && grep -q "USE_CUDA" "${work}/stderr"; then
+  has_cuda=0
+  echo "ok:   generate --device gpu without CUDA -> exit 2 (needs -DUSE_CUDA=ON)"
+else
+  # a build with CUDA: both versions of the GPU engine run, give the same zero bytes as the CPU, and --threads is refused
+  for impl in naive optimized; do
+    expect 0 "" "${generate}" --weights "${work}/weights.bin" --merges "${work}/merges.txt" --prompt "a" --tokens 2 --device gpu --impl "${impl}"
+    zero_bytes="$(tr -cd '\000' <"${work}/stdout" | wc -c)"
+    if [[ "${zero_bytes}" -ne 2 ]] || ! grep -q "device:  *gpu (${impl}" "${work}/stdout"; then
+      echo "FAIL: generate --device gpu --impl ${impl} did not print 2 zero bytes and its device line"
+      failures=$((failures + 1))
+    fi
+  done
+  expect 2 "--threads" "${generate}" --weights "${work}/weights.bin" --merges "${work}/merges.txt" --device gpu --threads 2
+fi
+
 echo "--- train_tokenizer"
 printf 'abababab abababab\n' >"${work}/corpus.txt"
 : >"${work}/empty.txt"

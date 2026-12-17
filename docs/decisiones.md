@@ -838,6 +838,193 @@ en el momento en que ocurre.
 - **Mediciones:** las de E11 a E14 son preliminares (el equipo no estaba ocioso); las finales se hacen con la
   máquina quieta.
 
+### D50. Kernels del motor en `src/model/kernels/`, una familia por operación, ingenuo y optimizado (2026-12-17)
+- **Decisión:** `src/model/kernels/gpu_ops.{h,cu}` tiene una familia de kernels por operación del motor CPU
+  (`gpu_embedding_lookup`, `gpu_layer_norm`, `gpu_linear`, `gpu_unembed`, `gpu_causal_conv1d`,
+  `gpu_conv_history_update`, `gpu_conv_decode_batch`, `gpu_gelu`, `gpu_residual_add`, `gpu_split_qkv`, `gpu_attention`),
+  cada una con `GpuImpl::Naive` (una hebra por salida, lo primero que enseña el curso) y `GpuImpl::Optimized`
+  (coalescencia, mosaicos en memoria compartida, reducciones por warp, coarsening, fusión). El motor
+  (`src/model/gpu_engine.{h,cu}`) sólo encadena esas llamadas, igual que `CpuEngine` encadena `cpu_ops.h`. Cada
+  familia tiene su contraparte en `cpu_ops.h` y su test en `tests/test_gpu_ops.cu`. El nombre sigue la regla de D13:
+  `gpu_*` en `snake_case` para lo que imita una función del curso o de `cpu_ops.h`, `camelCase` para la API (`GpuEngine`).
+- **Por qué esa carpeta:** estaba vacía y reservada; `GLOB_RECURSE` del CMake recoge los archivos sin tocar nada; separa lo que
+  se prueba kernel por kernel (`gpu_ops`) de lo que se prueba contra `CpuEngine` (`gpu_engine`). La alternativa
+  `src/model/gpu_*.cu` mezclaría los kernels con el motor.
+- **Tamaños de bloque** (razonados, no barridos; lo único que se midió es E16):
+  - elementales 256 hebras (64 emulado, 32 desde P35): una hebra por elemento, la ocupación no depende del tamaño mientras
+    sea múltiplo de 32 y sobren bloques;
+  - LayerNorm 128 hebras por fila: 4 warps, para d_model 256 son 2 elementos por hebra y para 1024 son 8, y el costo es
+    una reducción de dos pasos;
+  - linear por warp: 4 warps (128 hebras) por bloque, cada warp una fila de W;
+  - linear con mosaicos: 16 x 16 (256 hebras), mosaicos de x y de W de 16 x 17 floats (el 17 es el relleno contra
+    conflictos de banco), 2 x 1088 B de memoria compartida por bloque;
+  - convolución: 128 canales por bloque y 16 tokens por hebra (halo de conv_width - 1 = 3 lecturas por cada 16 tokens, 19 %);
+  - atención: 128 hebras por (fila, cabeza), trozos de 256 claves (1 KiB de puntajes en memoria compartida). 128 son 4 warps:
+    el máximo head_dim que acepta el kernel (el modelo usa 64).
+- **Emulación sin CUDA:** los bloques son más chicos (mosaico 8 x 8, 64 hebras en LayerNorm, atención y convolución, trozo de
+  16 claves) por lo mismo que D48: cada hebra es una hebra del sistema y cada barrera gira. Los caminos de varios warps y de
+  varios mosaicos siguen ejercitados. El mismo código, con constantes por `BY_BACKEND(gpu, emulado)`.
+- **Qué no tiene equivalente en el curso** (dicho también en los comentarios de cada kernel): la LayerNorm (el curso sólo trae
+  la suma), GELU, la suma residual, la copia indexada del embedding, la atención con ventana, el historial de la convolución
+  (`gpu_conv_history_update`, `gpu_conv_decode_batch`) y el reparto de q, K y V (`gpu_split_qkv`).
+
+### D51. Linear: una hebra por salida, o un warp por fila de W (hasta 8 filas), o mosaicos; el epílogo se fusiona (2026-12-17)
+- **Decisión:** Ingenuo: `rows == 1` es `12_matvec.cu` (una hebra por salida) y `rows > 1` es `07_matmul.cu` (una hebra por
+  elemento de una rejilla 2D). Optimizado: hasta 8 filas, **un warp por fila de W** (las 32 hebras leen 32 floats seguidos de
+  la fila, acumulan y combinan con `__shfl_xor_sync`, como `05_warp_reduce.cu`); con más de 8 filas, **mosaicos** de
+  `04_tiled_matmul_boundary.cu` con las dos cargas a lo largo de `in_features` (la vuelta de esquina de `03_corner_turning.cu`
+  para la W transpuesta) y el relleno de `05_bank_conflicts_padding.cu`. El warp acumula hasta 8 filas de x en registros
+  mientras lee cada valor de W una sola vez: es lo que hace útil al decode por lotes (hasta 8 solicitudes).
+- **Fusión:** `gpu_linear` y `gpu_causal_conv1d` reciben un epílogue (`None`, `Gelu`, `AddToOutput`). El optimizado lo aplica
+  en el mismo kernel (GELU tras fc1, suma al flujo residual tras la convolución, proj y fc2: 4 kernels menos por capa); el ingenuo ejecuta el kernel elemental separado que reemplaza (con un
+  buffer temporal para `AddToOutput`). Así el motor llama igual a las dos versiones y el informe puede comparar las dos versiones completas (E18; el efecto de la fusión sola no se aisló).
+- **Por qué 8 filas:** E16. Con 1 a 8 filas el warp gana a los mosaicos en las cuatro formas del modelo (1024 x 4096: 0,067 ms
+  contra 0,207 ms con 1 fila y 0,077 contra 0,247 con 8; 256 x 768 con 8 filas: 0,012 contra 0,024) y empata sólo en la forma
+  angosta de 1024 -> 256 con 8 filas (0,0370 y 0,0348 ms). Más de 8 no se probó: el arreglo de acumuladores del kernel es de
+  8 registros por hebra y con 16 filas el mosaico ya reutiliza W entre filas.
+- **Alternativas:** un solo kernel con mosaicos (4 veces más lento con 1 fila, E16); `float4` en las cargas (el kernel por
+  warp ya pide 128 B por warp, un acceso completo); cuBLAS (prohibido en el motor).
+- **Límite conocido:** el mosaico de 16 x 16 no usa bloques de registros (cada hebra calcula una sola salida), así que el
+  prefill de la configuración 1024 x 12 llega a unos 0,6 TFLOP/s (2048 tokens en 1091 ms, E18) y queda lejos del pico de la
+  GPU. Es el kernel del curso; una versión con 4 x 4 salidas por hebra es el siguiente paso.
+
+### D52. Tolerancia de los kernels: 1e-4 por elemento, medida en 8e-6 como máximo (2026-12-17)
+- **Decisión:** `|gpu - cpu| <= 1e-4 * max(1, |cpu|)` para todo resultado en float de `test_gpu_ops`; los índices y las
+  copias (historial de la convolución, reparto de q, K y V, embedding) son exactos. Para el motor completo se usa la tolerancia
+  de D14 (1e-3, mismo error con piso de 1).
+- **Por qué:** la suma de n términos en otro orden difiere como mucho n * 6e-8 del total de los valores absolutos (1024
+  términos: 6e-5, cota que no se alcanza: lo normal es raíz(n) * 6e-8 = 2e-6) y `expf`, `erff` y `sqrtf` de CUDA difieren de
+  los de C en pocos ulp (unos 1e-7). Un error de lógica (máscara, desfase, término faltante) cambia el resultado en O(1), cuatro
+  órdenes sobre la tolerancia. Medido en la RTX 4050: linear 7,6e-6 (el peor), unembed 3,4e-6, atención 4,2e-7,
+  convolución 3,3e-7, LayerNorm 7,8e-7, GELU y suma 1,2e-7; motor contra `CpuEngine`: 5,6e-6 con pesos aleatorios hasta 3
+  capas y 300 posiciones, 4,2e-6 con el modelo entrenado (6 capas), contra el 1e-3 de D14.
+- **Que los tests detectan errores reales** (mutaciones, P33): desplazar la ventana en uno, quitar el reescalado del softmax en
+  línea, usar la fila equivocada de W en el mosaico, no desplazar el historial, cambiar la GELU, la varianza con n - 1 y no
+  sumar al residual hacen fallar entre 1 y 11 pruebas cada uno.
+
+### D53. Greedy con casi empates: regla y comprobación (2026-12-17)
+- **Decisión:** dos comprobaciones por prompt (`tests/test_gpu_engine.cu`, cabecera del archivo). (1) Con forzado del maestro:
+  los dos motores leen la secuencia greedy de la CPU; en cada paso el argmax de la GPU es el de la CPU, o la diferencia entre
+  los dos mejores logits de la CPU en ese paso es menor que 1e-3; además los logits cumplen D14 en cada paso. (2) Corrida
+  libre: `generateGreedy` produce los 50 tokens de la CPU, o la primera diferencia ocurre en un paso donde la diferencia
+  entre los dos primeros logits de la CPU es menor que 1e-3 (después los textos divergen y no se comparan). Una diferencia
+  con brecha mayor es un error. En la emulación sólo corre (2), con una capa (cada lanzamiento cuesta milisegundos).
+- **Por qué 1e-3:** es la tolerancia declarada de los logits (D14): una GPU que ordena las sumas distinto puede intercambiar
+  dos logits que difieren menos que el error numérico; con brecha mayor eso sería un error.
+- **Resultado:** 0 casi empates en todos los casos medidos: 50 tokens iguales en 2 configuraciones chicas, 2 medianas con
+  contexto 300 (con y sin ventana) y 4 prompts (1, 8, 32 y 128 tokens) del modelo entrenado, en las dos versiones.
+
+### D54. Atención: tres kernels con S en global (ingenuo) o un kernel fusionado con softmax en línea (optimizado) (2026-12-17)
+- **Decisión:** Ingenuo = `03_attention_three_kernels.cu`: un kernel escribe los puntajes `S [fila][cabeza][capacity]` en
+  memoria global (una hebra por (fila, cabeza, posición)), otro hace el softmax en el lugar (una hebra por (fila, cabeza),
+  `02_softmax_kernel.cu`) y otro calcula P·V (una hebra por elemento de la salida). Como S es grande (prefill de 2048 filas con 16
+  cabezas: 268 MB) las filas se procesan en trozos que caben en un buffer de hasta 64 MB. Optimizado = un solo kernel por
+  (fila, cabeza) sin matriz de puntajes en global: trozos de 256 claves, cada warp calcula el producto punto de una clave
+  con lecturas coalescidas y reducción por warp, el máximo y la suma corren en línea (`04_online_softmax.cu`, igual que
+  `05_flash_attention.cu`) y el resultado se acumula repartiendo las claves entre grupos de `head_dim` hebras.
+- **Caché y ventana:** el kernel lee `[slot][cabeza][capacity][head_dim]` (D15) y, con ventana w, sólo las `w` últimas claves
+  (`first = max(0, pos - w + 1)`): el costo no crece con el contexto. Las posiciones fuera de la máscara no se leen nunca (los
+  tests las llenan de basura).
+- **Respuesta a la pregunta 6.7.3 (qué ahorra fusionar):** los puntajes no pasan por la memoria global: con 2048 filas y
+  16 cabezas son 2048 x 16 x 2048 x 4 B = 268 MB de escritura y otros tantos de lectura (más la lectura del softmax) que el
+  fusionado no hace. En tiempo (kernel, RTX 4050, preliminar, E17): prefill de 512 filas 4 cabezas 9,95 -> 0,47 ms (21 veces),
+  de 2048 filas con 16 cabezas 68,6 -> 25,8 ms (2,7 veces); decode de 64 solicitudes con contexto 2048 y 16 cabezas
+  11,1 -> 6,8 ms (1,6 veces). Con una solicitud y contexto de 256 a 2048 empatan o el ingenuo gana (0,19 contra 0,30 ms con
+  contexto 2048 y 4 cabezas): el fusionado lanza sólo `cabezas` bloques y no ocupa la GPU.
+- **Lo que no se hizo:** el kernel fusionado procesa una consulta por bloque, así que en el prefill cada bloque relee K y V
+  desde la caché; `05_flash_attention.cu` tiene un mosaico de consultas que reutiliza los mosaicos de K y V en memoria
+  compartida. Y con una sola solicitud en decode hay pocos bloques (16 con 16 cabezas, de 20 SM): partir las claves entre
+  bloques ("flash decoding") es el siguiente paso. Quedan en pendientes.
+- **Límite:** `head_dim <= 128` (el bloque); el motor lo valida al construirse.
+
+### D55. Pool de cachés KV por solicitud, buffers de trabajo reservados una vez y sin reservas en el decode (2026-12-17)
+- **Decisión (cierra los pendientes de buffers de trabajo y pool de `KvCache`):** el constructor de `GpuEngine` reserva en la
+  GPU, una sola vez: los pesos (una sola reserva, cada tensor alineado a 256 B, copiados una vez, `weightsUploadMs()`), el
+  pool de KV con `numSlots + 1` huecos, el historial de la convolución y los buffers de trabajo para
+  `max(maxBatch, maxPrefillTokens)` filas (flujo, normalizadas, salida de la convolución, qkv, q, atención, proyección,
+  oculta de 4 d_model, salida del MLP, logits, y para el ingenuo el arreglo de puntajes de la atención). `decodeBatch` no reserva
+  nada: copia `tokens | huecos | posiciones` en una sola `cudaMemcpy` de `3 * B` enteros. Un test con `cudaMemGetInfo` comprueba
+  que la memoria libre no cambia en 10 pasos.
+- **Disposición:** K y V son `[capa][hueco][cabeza][capacity][head_dim]`: dentro de un hueco es la de D15 y un kernel llega al
+  hueco de una solicitud con `base + hueco * (cabezas * capacity * head_dim)`. El historial de la convolución es
+  `[hueco][capa][conv_width - 1][d_model]`: un `cudaMemset` reinicia un hueco. El hueco extra (el último) es del motor:
+  `forward`, `forwardLastLogits` y `generateGreedy` lo usan sin quitar uno a las solicitudes.
+- **Memoria (medida):** un hueco del modelo entrenado son 3 MiB (la fórmula de D15: `kvCacheBytes`, comprobada por un test);
+  de la configuración 1024 x 12 con contexto 2048 son 192 MiB; con 16 solicitudes son 3072 MiB, con 64 no entra en los 6 GiB de
+  la RTX 4050 (12 GiB). Por eso `capacity` es una opción: a contexto 128 el modelo entrenado usa 1,5 MiB por hueco y 96 MiB con
+  64 solicitudes.
+- **Un solo hilo dueño:** el motor no tiene candados; lo usa el hilo planificador. `acquireSlot` / `releaseSlot` entregan y
+  reciben huecos limpios (longitud 0, historial en cero: P5 de la CPU, probado). Dos filas del mismo hueco en un paso, un
+  hueco no adquirido, un token fuera del vocabulario, un lote mayor que `maxBatch` o un hueco lleno son errores explícitos
+  (`std::invalid_argument` o `std::runtime_error`), no comportamiento indefinido.
+- **Alternativas:** un `KvCache` en el heap de la GPU por solicitud con `cudaMalloc` al llegar (reserva en el camino caliente);
+  bloques paginados tipo vLLM (más memoria aprovechada, un nivel de indirección en cada lectura de K y V: no hizo falta con
+  un contexto de 256); un anillo de `window` posiciones (D15, sigue pendiente).
+- **Los logits en el dispositivo:** `deviceLogits()` expone `[maxBatch, vocab]`, para que el servidor muestree sin pasar por el
+  host (`gpu_sampling.h` ya trabaja con punteros del dispositivo en `gpu_argmax_rows`).
+
+### D56. Convolución: ventana deslizante en registros, historial en un kernel aparte, decode con una hebra por (solicitud, canal) (2026-12-17)
+- **Decisión:** Ingenuo = `05_conv/01_conv1d.cu`, una hebra por salida (t, c). Optimizado: una hebra es dueña del canal `c` y
+  recorre 16 tokens seguidos con los últimos `conv_width` valores y el filtro en registros (plantilla por el ancho, 1 a 8,
+  para que los bucles se desenrollen): cada entrada se lee una vez en vez de `conv_width` veces. El "halo" de
+  `04_conv2d_tiled.cu` es aquí leer `conv_width - 1 = 3` entradas anteriores al empezar un mosaico de 16 tokens, 19 % de lecturas
+  de más. El historial se actualiza en otro kernel (una hebra por canal: lee las filas viejas a registros antes de escribir las
+  nuevas, sin carrera); el decode por lotes lee y desplaza el historial de cada solicitud en el mismo kernel, porque la hebra
+  (solicitud, canal) es la única que toca esa columna.
+- **¿Merece un kernel propio la convolución (pregunta 4 de 6.7)?** Sola cuesta 7 a 70 µs (2048 tokens de 1024 canales: 0,072 ms
+  optimizada, 0,25 ms ingenua, 3,5 veces, E15) y lo que se fusionó es lo barato: la suma al flujo residual (un kernel menos por
+  capa). Fusionarla con la LayerNorm anterior exigiría recalcular la LayerNorm de las 3 filas previas (4 veces el trabajo de
+  esa LayerNorm) o intercambiar halos entre bloques; no se hizo. Con pocos tokens (1 a 16) las dos versiones empatan: son
+  lanzamientos de 5 a 10 µs.
+- **Alternativas:** filtro en memoria constante (`03_conv2d_const_mem.cu`: el filtro es distinto en cada canal, no se
+  comparte); mosaicos en memoria compartida con halo (los vecinos de un token están en filas distintas de la misma
+  columna, así que cada hebra puede llevarlos en registros).
+- **Límite:** `conv_width <= 8` en el kernel optimizado y en el historial (el motor lo valida); el ingenuo sirve cualquier ancho.
+
+### D57. Rangos NVTX con la cabecera del toolkit, sin cambiar el CMake (2026-12-17)
+- **Decisión:** `common/nvtx_ranges.h` define `NvtxRange` (RAII) y los nombres `tokenize`, `prefill`, `decode`, `sample`. Usa la
+  API en C de NVTX3 (sólo cabeceras: `nvtxRangePushA` y `Pop`, el perfilador se carga por su cuenta), así que no se enlaza nada.
+  Con `USE_CUDA` y `nvtx3/nvToolsExt.h` disponible compila los rangos; sin CUDA, o sin la cabecera, es un objeto vacío y las
+  llamadas desaparecen. `GpuEngine::prefillInternal` abre `prefill`, `decodeBatch` abre `decode` y el argmax de
+  `generateGreedy` abre `sample`. Comprobado con `nsys profile --trace=cuda,nvtx` sobre `generate --device gpu`: aparecen
+  `:prefill` (1 instancia, 7,2 ms) y `:decode` (9 instancias, 1,26 ms de promedio).
+- **`tokenize` y `sample`:** el motor no tokeniza y el muestreo de `generate` es del llamador, así que `apps/generate` abre
+  `tokenize` alrededor de `encode` y `sample` alrededor de cada `sampler.sample`; `nsys stats -r nvtx_sum` sobre
+  `generate --device gpu --tokens 10` muestra los cuatro rangos (`prefill` 1, `decode` 9, `tokenize` 1, `sample` 10). El
+  servidor debe abrirlos igual (ver el informe).
+- **CMake:** no hizo falta tocarlo (la cabecera está en el include del toolkit, que `CUDA::cudart` ya agrega).
+
+### D58. Cómo se mide el motor de GPU y qué filas escribe `bench_gpu_engine` (2026-12-17)
+- **Decisión:** un archivo nuevo, `bench/bench_gpu_engine.cpp`, con partes `kernels`, `linear`, `prefill`, `decode`, `nokv`,
+  `batch`, `pcie`. Método de D25 (mediana de 10 corridas tras 3 de calentamiento, mínimo y máximo) y CSV de D26. Se rechaza
+  sin `-DUSE_CUDA=ON`, como `bench_sampling`.
+  - `kernels`: por caso, `gpu-naive-kernel` y `gpu-opt-kernel` (eventos de CUDA alrededor de los lanzamientos, sin esperas en
+    medio: P29), `gpu-<impl>-e2e` (copiar todas las entradas al dispositivo, ejecutar y copiar el resultado, `steady_clock`)
+    y `cpu-seq` con las funciones de `cpu_ops.h` en las mismas formas. Los casos de CPU de más de 5e8 multiplicaciones-sumas
+    usan 3 corridas. Las formas van desde una fila hasta las del modelo de 1024 (hasta 2048 filas, hasta 64 solicitudes por
+    lote, contexto 32 a 2048, ventana 0 y 128).
+  - `prefill`, `decode`, `nokv`: como `bench_engine`, con filas extra: `-kernels` (eventos de CUDA dentro del paso),
+    `-upload` y `-download` (las copias de tokens y logits).
+  - `batch`: pasos de B = 1, 4, 16, 64 solicitudes, filas de ms por paso, tokens por segundo (cociente con mínimo y máximo
+    intercambiados) y MiB de la caché KV; un lote que no entra en la memoria se omite con un aviso.
+  - `pcie`: copia de los pesos (con memoria paginable), construcción del motor (reservas más copia tensor por tensor) y
+    bajada de los logits de 1, 4, 16 y 64 filas.
+- **Preliminar:** con `--preliminary 1` (por omisión, hasta tener la máquina quieta) cada escenario lleva el sufijo
+  `-prelim` y el programa imprime un aviso: esas filas no se pueden mezclar con las finales por su nombre. Se escriben en
+  `results/ours/gpu_prelim/`.
+- **Límite de la medición:** la máquina tenía una carga de 60 a 110 hilos por 16 núcleos (otras tareas) y una GPU compartida;
+  las medianas del decode con un modelo grande saltaban de 4 a 25 ms. Se reportan mediana y mínimo, y las conclusiones se
+  apoyan en el mínimo cuando la dispersión lo exige.
+
+### D59. `--device gpu --impl naive|optimized` en `generate` y `bench_engine` (2026-12-17)
+- **Decisión:** las dos aplicaciones aceptan `--device cpu|gpu` y `--impl naive|optimized` (sólo con GPU). Sin
+  `-DUSE_CUDA=ON`, `--device gpu` es un error de uso (código 2) con un mensaje que lo dice, igual que `bench_sampling`;
+  `--threads` con GPU y `--impl` con CPU son errores de uso. `bench_engine` etiqueta las filas `gpu-naive` y `gpu-opt` (hilos
+  1) en el mismo CSV; el tiempo de GPU de punta a punta incluye copiar el token y los logits. Para medir un paso de decode a
+  un contexto dado sin repetir el prefill, `GpuEngine::setSlotLength` hace lo que `cache.length = L - 1` en la CPU.
+- **Tests:** `tests/apps_error_paths.sh` comprueba los valores inválidos, las combinaciones prohibidas, el aviso sin CUDA y, en
+  un build con CUDA, que las dos versiones generen el mismo texto (los bytes cero del modelo de ceros).
+
 ## Problemas
 
 ### P1. CMake no compila un `.cu` como C++ aunque se le fuerce el lenguaje (2026-12-14)
@@ -1110,6 +1297,63 @@ en el momento en que ocurre.
   `gpu_step_times`. Verificado: el kernel fusionado medido por pasos (0,0236 ms con 1024 y lote 1) y el medido por `run()` (0,0215 ms)
   coinciden.
 - **Cómo evitarlo:** nunca poner una espera del procesador entre dos eventos que miden un kernel.
+
+### P30. Un `cudaMalloc` fallido dejaba su error pendiente y el siguiente lanzamiento lo informaba como suyo (2026-12-17)
+- **Síntoma:** `bench_gpu_engine --part batch` con la configuración 1024 x 12 y 64 solicitudes imprimía "batch 64 skipped,
+  cudaMalloc: out of memory" (bien) y la corrida siguiente moría con `error: kernel launch: out of memory` en el primer
+  kernel de otro motor que sí cabía.
+- **Causa:** `cudaMalloc` devuelve el error y además lo deja como "último error"; `launch_checked` pregunta con
+  `cudaGetLastError()` después de lanzar y recibía ese error viejo.
+- **Solución:** el constructor de `GpuEngine` llama a `cudaGetLastError()` al capturar la excepción, después de liberar lo ya
+  reservado. Test: `an_engine_that_does_not_fit_in_the_device_fails_cleanly_and_the_next_one_works` (pide 100000 huecos, espera
+  `std::runtime_error` y comprueba que otro motor hace un prefill); sin la corrección el programa de pruebas aborta.
+- **Cómo evitarlo:** después de capturar un fallo de `cudaMalloc`, vaciar el error pendiente antes de seguir.
+
+### P31. El benchmark de CPU guardaba referencias a un vector que crecía y terminaba en silencio (2026-12-17)
+- **Síntoma:** `bench_gpu_engine --part kernels` escribía 4 filas del primer caso (embedding) y terminaba como si hubiera
+  acabado, sin mensaje ni las otras 700 filas.
+- **Causa:** `CpuBuffers::add` devolvía una referencia al último arreglo de un `std::vector<std::vector<float>>`; al agregar el
+  siguiente, el vector reasignaba y las referencias anteriores (`tok`, `pos`) quedaban colgando: un acceso inválido en la
+  corrida de la CPU.
+- **Solución:** `arrays.reserve(16)` (nunca hay más de 6 por caso) con un comentario del porqué. Verificado: 705 filas del CSV de
+  kernels.
+- **Cómo evitarlo:** una función que devuelve una referencia a un elemento de un vector no puede dejarlo crecer después.
+
+### P32. `compute-sanitizer --tool initcheck` encontró una copia desde memoria sin inicializar (2026-12-17)
+- **Síntoma:** `test_gpu_ops` bajo initcheck: 384 errores "Uninitialized access ... on access by cudaMemcpy source" en
+  `gpu_time_copy`; memcheck, racecheck y synccheck sin errores.
+- **Causa:** `gpu_time_copy(..., to_device = false)` copiaba al host un buffer recién reservado con `cudaMalloc`, sin
+  escribirlo antes (el tiempo medido no cambia, pero es una lectura de memoria sin inicializar).
+- **Solución:** `cudaMemset(device, 0, bytes)` después de reservar. Verificado: 0 errores en las cuatro herramientas, en los
+  dos programas de pruebas.
+
+### P33. Las pruebas del motor no detectaban que faltara el reescalado del softmax en línea (2026-12-17)
+- **Síntoma:** una mutación a propósito (quitar `accumulator *= rescale` del kernel de atención fusionado) hacía fallar 1 prueba de
+  `test_gpu_ops` y 0 de `test_gpu_engine`. Otro problema del mismo ejercicio: mi primer script de mutaciones usaba un patrón con una `/`
+  sin escapar para la LayerNorm, la sustitución no se aplicó, y "0 pruebas fallan" no significaba nada.
+- **Causa:** el reescalado sólo actúa cuando hay más de un trozo de 256 claves y los modelos de prueba del motor no pasaban de 180
+  posiciones. En el script, no verifiqué que el archivo hubiera cambiado.
+- **Solución:** un caso del motor con 280 posiciones de prefill y 15 pasos de decode (contexto 300) y, en modo corto
+  (`TINYLLM_GPU_TEST_SMALL=1`), uno de 280 posiciones; el script avisa si la mutación no cambió el archivo. Se volvieron a
+  correr las siete mutaciones: todas detectadas (D52).
+- **Cómo evitarlo:** una prueba que cubre un camino se valida cambiando el código; y el script que cambia el código comprueba
+  que lo cambió.
+
+### P34. Un error de uso se anunciaba después de errores de ejecución (2026-12-17)
+- **Síntoma:** `tests/apps_error_paths.sh`: `generate --impl naive` (CPU) y `generate --device gpu --threads 2` salían con código 1 en lugar de 2.
+- **Causa:** las combinaciones inválidas se comprobaban después de codificar el prompt, y el prompt por defecto (15 tokens) no cabe
+  en el contexto de 4 del modelo de ceros de la prueba, así que el error de ejecución llegaba primero.
+- **Solución:** esas comprobaciones corren justo después de leer la línea de comandos.
+
+### P35. El test del motor sin CUDA tardaba más de una hora con la máquina cargada (2026-12-17)
+- **Síntoma:** `test_gpu_ops` emulado tardó 4 min 26 s con una carga de 100 y la primera versión de `test_gpu_engine` más de 20 min sin
+  terminar (como P25). Con los cambios de abajo: `test_gpu_engine` 15 min 36 s con carga de 70 a 100 (el CPU en `sys` pasa en barreras que
+  giran) y `test_gpu_ops` 27 s con carga de 30.
+- **Causa:** cada lanzamiento crea una hebra del sistema por hebra del bloque y cada barrera gira (`cuda_compat.h`); un paso de decode
+  son unos 40 lanzamientos y el test hace cientos de pasos.
+- **Solución:** bloque elemental de 32 hebras en la emulación, el greedy de 50 tokens con 1 capa y sólo la corrida libre, 5 pasos de
+  decode en vez de 10, y los modelos de 300 posiciones, el entrenado y el greedy forzado sólo en una GPU real (`REAL_GPU`).
+  `TINYLLM_GPU_TEST_SMALL=1` acorta también las pruebas en GPU para `compute-sanitizer` (20 a 100 veces más lento).
 
 ## Experimentos realizados
 
@@ -1417,6 +1661,104 @@ en el momento en que ocurre.
   de carga entre una medición y otra: 0,24 ms antes y 0,177 ms después para 1024, lote 1); se espera que sea de unas pocas
   decenas de microsegundos por copia evitada.
 
+### E15. Ingenuo contra optimizado, kernel por kernel, y cuándo gana la GPU a la CPU (2026-12-17)
+- **Pregunta:** ¿cuánto gana cada kernel optimizado sobre el ingenuo y desde qué tamaño le gana la GPU a la CPU-seq, contando las
+  copias (sección 6.2)?
+- **Método:** `bench_gpu_engine --part kernels --cpu 1` (705 filas en `results/ours/gpu_prelim/gpu_kernels.csv`): mediana de 10
+  corridas tras 3 de calentamiento, eventos de CUDA para `-kernel`, `steady_clock` para `-e2e` (copiar entradas, ejecutar, copiar
+  el resultado) y `cpu-seq` con `cpu_ops.h`; RTX 4050 Laptop, CUDA 12.9, `RelWithDebInfo`. **Preliminar:** la carga de la máquina
+  era de 60 a 110 hilos y la resolución de los eventos es de unos 5 µs, así que los casos de menos de 20 µs son ruido.
+- **Resultado (ms, kernel ingenuo / kernel optimizado / veces):**
+  - linear 1 fila, 1024 -> 256: 1,355 / 0,065 / 21; 16 filas 256 -> 768: 0,055 / 0,022 / 2,6; 128 filas 256 -> 1024: 0,423 / 0,115 /
+    3,7; 512 filas 1024 -> 4096: 23,4 / 6,10 / 3,8 (unos 0,7 TFLOP/s: D51).
+  - unembed 1 fila 1024: 1,12 / 0,150 / 7,5; 128 filas 1024: 13,5 / 0,44 / 31.
+  - LayerNorm 512 filas de 1024: 0,592 / 0,014 / 41; 1 fila de 256: 0,026 / 0,009 / 2,8 (una hebra contra un bloque).
+  - convolución 2048 tokens de 1024: 0,252 / 0,072 / 3,5; 1 a 16 tokens: empate (5 a 10 µs).
+  - GELU 2048 x 4096: 4,42 / 0,526 / 8,4; suma residual, embedding, convolución del decode: empate (el ingenuo ya es coalescido:
+    la fusión es lo que ahorra el lanzamiento).
+  - atención de prefill, 512 consultas con 4 cabezas: 9,95 / 0,465 / 21; 2048 consultas con 16 cabezas: 68,6 / 25,8 / 2,7; con ventana
+    128: 7,86 / 3,05 / 2,6.
+- **Cruce con la CPU (punta a punta, contando copiar entradas y resultado):** con los pesos copiados en cada llamada la GPU pierde
+  en 1 fila (0,32 contra 0,15 ms en 256 -> 1024) y gana desde 4 filas (0,27 contra 1,31 ms) hasta unas 240 veces con 512 filas
+  (1024 -> 4096: 22 ms contra 5191 ms). Las operaciones por elemento y la LayerNorm pierden con pocas filas porque la copia es lo que
+  cuesta: LayerNorm de 1024 columnas gana a la CPU desde unas 512 filas (0,63 contra 0,98 ms); la convolución empata con 2048 filas (1,57 contra 1,51 ms) y la suma
+  residual pierde incluso con 2048 filas (2,6 contra 1,0 ms). En el motor los pesos y la caché ya están en el dispositivo y no hay copia por operación: lo que cuenta es el
+  tiempo del kernel (columna `-kernel`), por eso el motor completo (E18) gana desde el primer token.
+- **Lectura:** lo que cambia de la versión ingenua a la optimizada es coalescencia y reducción por warp en los productos y en la
+  LayerNorm (una fila entera para un bloque y no para una hebra); en la atención, no materializar S. Lo elemental no gana nada.
+
+### E16. ¿Hasta cuántas filas conviene el kernel de un warp por fila de W? (2026-12-17)
+- **Pregunta:** para el decode por lotes, ¿qué kernel usa `gpu_linear` optimizado y hasta qué lote?
+- **Método:** `bench_gpu_engine --part linear` (el mismo `gpu_linear` con el límite del despacho en 8 y en 0 filas, vía
+  `gpu_set_linear_warp_rows`), cuatro formas del modelo, 1, 2, 3, 4, 6 y 8 filas, kernel con eventos, mediana de 10.
+  Preliminar. Resultados en `gpu_linear_dispatch.csv`.
+- **Resultado (ms, warp / mosaicos):** 1024 -> 4096: 1 fila 0,067 / 0,207, 4 filas 0,059 / 0,207, 8 filas 0,077 / 0,247; 1024 -> 256:
+  1 fila 0,011 / 0,036, 4 filas 0,020 / 0,038, 8 filas 0,037 / 0,035; 256 -> 768: 1 fila 0,024 / 0,028, 8 filas 0,012 / 0,024.
+- **Lectura:** el warp gana de 1 a 6 filas en todas las formas (hasta 4 veces) y a 8 filas sólo empata en la forma angosta (1024 -> 256:
+  8 hebras de trabajo por salida con un kernel que lee la W entera por bloque); por eso el límite del despacho es 8 (que además es el
+  tamaño del arreglo de acumuladores). Más de 8 filas usa el mosaico.
+
+### E17. Atención: costo contra el contexto con y sin ventana, y contra el tamaño del lote (2026-12-17)
+- **Pregunta:** ¿cómo crece el costo de la atención de decode con el contexto, con y sin ventana (preguntas 3 y 4 de 6.7)?
+- **Método:** `bench_gpu_engine --part kernels --ops attention,attention_prefill` (parte de E15); además el paso de decode completo
+  de la configuración 1024 x 12 (`scale_1024x12`, `_w128`, `_w512`) en `gpu_engine_window.csv`.
+- **Resultado, kernel optimizado, 1 solicitud, 16 cabezas (ms):** sin ventana, contexto 32: 0,0097; 256: 0,043; 1024: 0,156; 2048: 0,307
+  (lineal con el contexto). Con ventana 128: 0,0246 (256), 0,0236 (1024), 0,0297 (2048): plano, 10 veces menos con contexto 2048. Con
+  64 solicitudes y contexto 2048 sin ventana 6,82 ms (ingenuo 11,13) y con ventana 0,389 ms (ingenuo 0,630). Paso de decode
+  completo de 1024 x 12 con contexto 2048, mejor corrida de 10: sin ventana 12,85 ms, ventana 512: 5,43 ms, ventana 128: 4,19 ms
+  (con contexto 32: 3,89 ms; medianas 18,9 / 22,0 / 11,3 ms, muy dispersas por la carga).
+- **Lectura:** con ventana el costo de la atención deja de depender del contexto: el kernel visita `w` claves. Sin ventana el
+  paso de decode a contexto 2048 es tres veces el de contexto 32 y casi todo el aumento es atención: el kernel fusionado lanza 16 bloques
+  (uno por cabeza) y no llena la GPU con una sola solicitud; con 16 o más solicitudes escala (E19). El ingenuo (miles de hebras con
+  3 kernels) empata o gana con una solicitud y contexto grande: pendiente de D54 (partir las claves entre bloques).
+
+### E18. Motor completo: ingenuo contra optimizado en prefill y decode (2026-12-17)
+- **Pregunta:** ¿cuánto del tiempo de un token se va en cada fase y cuánto acelera el conjunto de optimizaciones (D51, D54, D56)?
+- **Método:** `bench_gpu_engine --part prefill,decode,nokv` sobre `export/trained` y `export/scale_1024x12` (pesos aleatorios de
+  la configuración grande), una solicitud, mediana de 10 con mínimo y máximo, `steady_clock` del paso (incluye subir el token y
+  bajar los logits) y filas `-kernels` con eventos. Preliminar. Para comparar, el CPU-seq del modelo entrenado tarda 1,77 a 1,89 ms por
+  token en decode con contexto 32 a 256 (medición final, `results/ours/cpu_seq/engine_trained.csv`; los 8,9 ms que anoté antes salían de
+  `generate` con la máquina cargada y no sirven de referencia).
+- **Resultado, modelo entrenado (ms, ingenuo / optimizado):** prefill de 32 tokens 7,85 (mejor 3,0) / 0,96; de 128: 40,7 (eventos 10,0)
+  / 2,37; de 256: 28,8 (eventos 18,8) / 29,6 mediana (mejor 4,29; eventos 4,52). Decode con KV, contexto 32 / 128 / 256: 5,1 (mejor 1,65) /
+  1,67 / 1,85 contra 0,52 / 0,56 / 0,61; sin caché, contexto 256: 42,2 (mejor 24,8) / 18,0 (mejor 4,7). El decode optimizado es unas 3 a 3,5 veces
+  más rápido que el CPU-seq (0,52 a 0,61 ms contra 1,77 a 1,89 ms).
+- **Resultado, 1024 x 12 con contexto 2048:** prefill de 512 tokens 834 / 232 ms, de 2048: 3825 / 1091 ms (3,5 veces; son los números
+  estables: su mínimo está a 1 % de la mediana), de 32: 63,9 / 18,2 ms, de 128: 209 / 53,6 ms. Decode (mejor de 10): contexto 32
+  11,9 / 3,89 ms, contexto 2048 15,8 / 12,85 ms. Los 3,89 ms son 618 MB de pesos (154,4 M de parámetros) leídos en una vez, unos 159 GB/s.
+- **Lectura:** el prefill del modelo grande es de cómputo y el mosaico sin bloques de registros da unos 0,6 TFLOP/s (2 x 154 M x
+  2048 / 1,09 s): ahí está lo que queda por ganar (D51). El decode del modelo chico no está limitado por memoria sino por lanzamientos
+  (en decode el ingenuo lanza 16 kernels por capa, 96 en las 6 capas, de unos 5 µs cada uno; el optimizado lanza 10 por capa, 60, con la atención en uno y las sumas y la GELU fusionadas; en prefill cada versión lanza uno más por capa, la actualización del historial de la convolución, que en decode va dentro de `conv_decode_kernel`); el del modelo grande, sí por memoria,
+  hasta que la atención sin ventana a contexto largo domina (E17). La mediana del decode grande varía entre 4 y 25 ms en
+  corridas seguidas (GPU y CPU compartidas): hasta una medición con la máquina quieta, valen los mejores.
+
+### E19. Lote en decode: pasos por segundo y memoria de la caché KV (2026-12-17)
+- **Pregunta:** ¿cómo escalan los tokens por segundo con el tamaño del lote (sección 6.2.4) y cuánto cuesta en memoria?
+- **Método:** `bench_gpu_engine --part batch --batches 1,4,16,64`; B solicitudes con huecos distintos, cada una con contexto
+  `--batch-context` (128 para el modelo entrenado, 2048 para el grande), `decodeBatch` completo (subida de 3 B enteros, kernels, bajada de B x
+  1024 logits). Preliminar.
+- **Resultado, modelo entrenado, contexto 128, optimizado (ms por paso, mediana / mejor; tokens por segundo con el mejor paso):**
+  B = 1: 0,77 / 0,55 (1830 tok/s); B = 4: 0,77 / 0,72 (5590); B = 16: 1,04 / 0,95 (16900); B = 64: 12,25 / 2,12 (30300). Ingenuo, mejor
+  paso: 1,76 / 1,19 / 2,27 / 15,7 ms. Memoria de la caché: 1,5 / 6 / 24 / 96 MiB.
+- **Resultado, 1024 x 12, contexto 2048, optimizado:** B = 1: 25,2 (mejor 17,1) ms; B = 4: 12,2 (mejor 12,0); B = 16: 34,7 (mejor 29,9) ms = 461 tok/s
+  (535 con el mejor); ingenuo B = 16: 73,1 ms (mejor 63,5), 219 tok/s. Memoria: 192 / 768 / 3072 MiB; B = 64 no entra (12 GiB, "skipped").
+- **Lectura:** con el modelo chico el paso de un lote de 16 cuesta lo mismo que el de uno (la GPU está ociosa con una solicitud:
+  lo que manda son los lanzamientos): el rendimiento por solicitud casi se multiplica por el lote hasta 16. Con el modelo
+  grande el paso con 16 solicitudes cuesta 2 a 3 veces el de 4 y los pesos se leen una vez para todas (por eso de B = 1 a 4 el paso queda entre 12 y 17 ms, que es leer los 618 MB una vez): la atención sí crece con B porque cada solicitud lee su propia caché (6.7.2, "por qué el lote no ayuda a la
+  atención"). A B = 64 la mediana del modelo chico es 6 veces el mejor paso: ruido de la máquina cargada, no del kernel.
+
+### E20. Copias por PCIe: pesos y logits (2026-12-17)
+- **Pregunta:** ¿cuánto cuestan las copias que el motor hace (sección 6.2: tiempos de PCIe)?
+- **Método:** `bench_gpu_engine --part pcie`: `cudaMemcpy` desde memoria paginable (no fijada) y la construcción del motor; mediana de 10
+  (5 la construcción). Preliminar.
+- **Resultado:** pesos del modelo entrenado, 19,3 MiB: 2,20 ms (9,2 GB/s; mejor 1,98 ms); de 1024 x 12, 589 MiB: mediana 590 ms (mejor
+  232 ms, 2,7 GB/s: los números varían 8 veces por la contención de la memoria paginable); construir el motor completo (reservas, copia tensor
+  por tensor, historial): 51 ms y 195 ms. Bajada de los logits (4, 16, 64 y 256 KB para 1, 4, 16 y 64 filas): 0,07 a 0,12 ms el modelo entrenado y 0,18 a
+  0,20 ms el grande (mediana), sin depender del tamaño: es latencia (decenas de µs), no ancho de banda. Por paso de decode: subir el token 7 µs,
+  bajar los logits de 1 fila 40 a 60 µs, contra 0,5 ms de kernels.
+- **Lectura:** los pesos se copian una vez al arrancar (0,2 s a 2 s), y las copias por paso son menos del 15 % de un paso del modelo
+  chico y menos del 1 % del grande. Memoria fijada y flujos para solaparlas con los kernels quedan pendientes.
+
 ## Pendientes de diseño
 
 - **Estado del muestreo por petición (servidor), resuelto en D40:** `sample_requests` y `GpuSampler::sampleRequests` toman una
@@ -1427,13 +1769,16 @@ en el momento en que ocurre.
   chicos, D47), vocabularios mayores de 4096 (hoy lanza `std::invalid_argument`), memoria del host fijada
   (`cudaMallocHost`) y flujos para solapar las copias con el kernel, y las mediciones finales de E11 a E14 con la
   máquina quieta.
-- **Memoria de trabajo y caché para el lote:** `runLayers` pide sus vectores temporales en cada llamada. El
-  decode por lotes necesita buffers de trabajo reservados una vez (por lote máximo) y un conjunto (pool) de
-  `KvCache` reusables con `reset()` en vez de reservar y llenar de ceros una caché por petición.
-- **Comparación greedy con casi empates para CUDA:** con otro orden de sumas, dos logits casi iguales pueden
-  intercambiar el máximo y el token greedy cambia sin que haya un error. Hace falta una función de comparación
-  que acepte un token greedy distinto sólo si la diferencia entre el primero y el segundo logit de la referencia
-  es menor que la tolerancia (D14); si la diferencia es mayor, los tokens deben ser idénticos.
+- **Memoria de trabajo y caché para el lote (resuelto para la GPU en D55):** `GpuEngine` reserva buffers de trabajo y un
+  pool de huecos de KV una sola vez (D55). Falta en la CPU: `runLayers` pide sus vectores temporales en cada llamada, y
+  el servidor necesita un conjunto (pool) de cachés reusables en vez de reservar y llenar de ceros una por petición.
+- **Comparación greedy con casi empates para CUDA (resuelto en D53):** la regla está en `tests/test_gpu_engine.cu`; falta
+  usarla en la comparación con las salidas de PyTorch (`reference.json`) si se compara la GPU contra ellas directamente.
+- **Motor de GPU (D51, D54, D55):** mosaico de registros para el producto (4 x 4 salidas por hebra: el prefill de 1024 x 12 da
+  0,6 TFLOP/s), atención de decode con las claves partidas entre bloques para una sola solicitud ("flash decoding", E17),
+  atención de prefill con mosaicos de K y V compartidos entre consultas, memoria del host fijada y flujos para solapar las
+  copias (E20), un anillo de `window` posiciones en la caché con ventana (D15), y las mediciones finales de E15 a E20 con la
+  máquina quieta (`--preliminary 0`).
 
 ## Ideas de experimentos (para la bitácora)
 - Tamaño del catálogo: 512, 1024 y 2048.
