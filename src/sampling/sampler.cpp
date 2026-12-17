@@ -159,7 +159,7 @@ float uniform_from_random_bits(uint32_t bits) {
   return static_cast<float>(bits >> 8) * (1.0f / 16777216.0f);
 }
 
-Sampler::Sampler(const SamplingParams& params) : params_(params), generator_(params.seed) {
+void validate_sampling_params(const SamplingParams& params) {
   // Written as "not (x >= 0)" so that NaN is rejected too.
   if (!(params.temperature >= 0.0f)) {
     throw std::invalid_argument("temperature must be >= 0");
@@ -172,8 +172,13 @@ Sampler::Sampler(const SamplingParams& params) : params_(params), generator_(par
   }
 }
 
+Sampler::Sampler(const SamplingParams& params) : params_(params), generator_(params.seed) {
+  validate_sampling_params(params);
+}
+
 void Sampler::resizeScratch(int vocab_size) {
   const size_t size = static_cast<size_t>(vocab_size);
+  scaled_.resize(size);
   probs_.resize(size);
   sortedProbs_.resize(size);
   order_.resize(size);
@@ -186,29 +191,59 @@ int Sampler::sample(const float* logits, int vocab_size) {
   if (vocab_size < 1) {
     throw std::invalid_argument("vocab_size must be >= 1");
   }
+  // A greedy row draws no number.
+  return sampleWithUniform(logits, vocab_size, isGreedy() ? 0.0f : nextUniform());
+}
+
+int Sampler::sampleWithUniform(const float* logits, int vocab_size, float uniform) {
+  if (vocab_size < 1) {
+    throw std::invalid_argument("vocab_size must be >= 1");
+  }
   if (isGreedy()) {
     return argmax_sequential(logits, vocab_size);
   }
   resizeScratch(vocab_size);
 
-  std::copy(logits, logits + vocab_size, probs_.begin());
-  apply_temperature_sequential(probs_.data(), vocab_size, params_.temperature);
-  softmax_sequential(probs_.data(), probs_.data(), vocab_size);
-  sort_by_probability_sequential(probs_.data(), vocab_size, sortedProbs_.data(), order_.data(),
+  std::copy(logits, logits + vocab_size, scaled_.begin());
+  apply_temperature_sequential(scaled_.data(), vocab_size, params_.temperature);
+  softmax_sequential(scaled_.data(), probs_.data(), vocab_size);
+  // The order is that of the scaled logits (ties by smaller id), not of the float probabilities: softmax is
+  // monotonic but two different logits can round to the same float probability, and then the id would decide
+  // between a larger and a smaller logit (top_k = 1 would not be greedy). The GPU gets the same order
+  // because x / temperature is exact IEEE on both sides, while its exp and its sums differ in the last bits (D42).
+  sort_by_probability_sequential(scaled_.data(), vocab_size, sortedProbs_.data(), order_.data(),
                                  scratchProbs_.data(), scratchIds_.data());
+  for (int i = 0; i < vocab_size; ++i) {
+    sortedProbs_[i] = probs_[order_[i]];
+  }
   top_k_filter_sequential(sortedProbs_.data(), vocab_size, params_.topK);
   renormalize_sequential(sortedProbs_.data(), vocab_size);
   exclusive_scan_sequential(sortedProbs_.data(), cumulative_.data(), vocab_size);
   top_p_filter_sequential(sortedProbs_.data(), cumulative_.data(), vocab_size, params_.topP);
   inclusive_scan_sequential(sortedProbs_.data(), cumulative_.data(), vocab_size);
 
-  const float uniform = uniform_from_random_bits(generator_());
   return order_[draw_from_cumulative_sequential(cumulative_.data(), vocab_size, uniform)];
 }
 
 void Sampler::sampleBatch(const float* logits, int num_rows, int vocab_size, int* tokens) {
   for (int row = 0; row < num_rows; ++row) {
     tokens[row] = sample(logits + static_cast<size_t>(row) * vocab_size, vocab_size);
+  }
+}
+
+void sample_requests(Sampler* const* samplers, const float* logits, int num_requests, int vocab_size,
+                     int* tokens) {
+  if (num_requests < 0 || vocab_size < 1) {
+    throw std::invalid_argument("sample_requests needs num_requests >= 0 and vocab_size >= 1");
+  }
+  // Checked before the first row so a bad batch does not advance the generators of the requests before it.
+  for (int row = 0; row < num_requests; ++row) {
+    if (samplers[row] == nullptr) {
+      throw std::invalid_argument("sample_requests: null sampler");
+    }
+  }
+  for (int row = 0; row < num_requests; ++row) {
+    tokens[row] = samplers[row]->sample(logits + static_cast<size_t>(row) * vocab_size, vocab_size);
   }
 }
 

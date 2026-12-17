@@ -21,13 +21,17 @@
 //   uniform_from_random_bits              no equivalent in the course (see below)
 //
 // Order of the pipeline for one row (Sampler::sample):
-//   temperature -> softmax -> sort descending -> top-k cut -> renormalize -> top-p cut -> draw.
+//   temperature -> softmax -> sort descending (by scaled logit) -> top-k cut -> renormalize -> top-p cut -> draw.
 // With top_k = 0 and top_p = 0.9 it is the same computation as sample_top_p in reference/bench_torch.py
 // (softmax, sort, cumulative sum, keep a token while the probability before it is < p, multinomial).
 //
 // Ties are resolved by token id, like the tokenizer (smaller id wins): the sort is stable and the
-// token ids enter it in increasing order, so among equal probabilities the smaller id comes first. A top-k
-// or top-p cut that falls inside a group of equal probabilities therefore keeps the smaller ids.
+// token ids enter it in increasing order, so among equal keys the smaller id comes first. A top-k
+// or top-p cut that falls inside a group of equal keys therefore keeps the smaller ids. The key the
+// tokens are ordered by is the temperature-scaled logit, not the float probability (D42): equal logits
+// give equal probabilities, but two different logits can round to the same probability and then the larger
+// logit must still come first (otherwise top_k = 1 would not be greedy), and the order is the same on the GPU,
+// whose exp and sums differ from the CPU's in the last bits while x / temperature does not.
 // Greedy (temperature ~ 0) is argmax_sequential, which also returns the smallest id on a tie.
 //
 // Random numbers: the course draws with std::mt19937 (sorting.cu, scan.cu, tiny_server.cpp). Sampler
@@ -51,6 +55,10 @@ struct SamplingParams {
   float topP = 1.0f;         // keep the smallest set of tokens whose probability reaches P; >= 1: no top-p
   uint32_t seed = 0;         // seed of the generator; the same seed gives the same tokens
 };
+
+// Throws std::invalid_argument if temperature < 0 or NaN, topK < 0, or topP < 0 or NaN. Shared by Sampler and
+// the GPU sampler so both reject the same parameters.
+void validate_sampling_params(const SamplingParams& params);
 
 // max / sum of count values (count >= 1 for the max). Reductions of the course, one thread.
 float max_sequential(const float* values, int count);
@@ -101,26 +109,38 @@ float uniform_from_random_bits(uint32_t bits);
 
 class Sampler {
  public:
-  // Throws std::invalid_argument if temperature < 0 or NaN, topK < 0, or topP < 0 or NaN.
+  // Throws std::invalid_argument if temperature < 0 or NaN, topK < 0, or topP < 0 or NaN (validate_sampling_params).
   explicit Sampler(const SamplingParams& params);
 
   const SamplingParams& params() const { return params_; }
+
+  // True when the row is decoded greedily (argmax): such a row consumes no random number.
+  bool isGreedy() const { return params_.temperature < GREEDY_TEMPERATURE_THRESHOLD; }
+
+  // The next random number of this request, in [0, 1): exactly what sample() uses for a non-greedy row.
+  // The GPU sampler takes it from here and passes it to the kernel, so both devices consume the same
+  // sequence of the same generator (see sample_requests and GpuSampler::sampleRequests).
+  float nextUniform() { return uniform_from_random_bits(generator_()); }
 
   // Token chosen from one row of logits [vocab_size]. Greedy rows draw no random number; every other row
   // draws exactly one, so a batch gives the same tokens as sampling its rows one after another.
   // Throws std::invalid_argument if vocab_size < 1.
   int sample(const float* logits, int vocab_size);
 
+  // The same with the random number given (ignored by a greedy row): sample() is nextUniform() followed by this.
+  // It does not touch the generator. The GPU comparison and the benchmarks use it to feed both devices one u.
+  int sampleWithUniform(const float* logits, int vocab_size, float uniform);
+
   // Same for num_rows rows (logits is [num_rows, vocab_size], row-major); tokens receives num_rows ids.
   void sampleBatch(const float* logits, int num_rows, int vocab_size, int* tokens);
 
  private:
-  bool isGreedy() const { return params_.temperature < GREEDY_TEMPERATURE_THRESHOLD; }
   void resizeScratch(int vocab_size);
 
   SamplingParams params_;
   std::mt19937 generator_;
   // Scratch arrays, reused for every row.
+  std::vector<float> scaled_;  // logits / temperature: the key the tokens are ordered by
   std::vector<float> probs_;
   std::vector<float> sortedProbs_;
   std::vector<int> order_;
@@ -128,5 +148,13 @@ class Sampler {
   std::vector<int> scratchIds_;
   std::vector<float> cumulative_;
 };
+
+// Batch of requests: row r of logits ([num_requests, vocab_size], row-major) belongs to samplers[r], which
+// has its own parameters and generator. The result of a request depends only on its own sampler and its own
+// row, never on which other requests share the batch or in which position: a request sampled alone, first
+// of eight or last of two gets the same token. Throws std::invalid_argument on a null sampler,
+// num_requests < 0 or vocab_size < 1.
+void sample_requests(Sampler* const* samplers, const float* logits, int num_requests, int vocab_size,
+                     int* tokens);
 
 }  // namespace tinyllm

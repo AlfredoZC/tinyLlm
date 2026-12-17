@@ -516,6 +516,148 @@ TEST(invalid_parameters_and_sizes_are_rejected) {
   EXPECT_TRUE(threw);
 }
 
+// ---- One Sampler per request (D40) ----
+
+namespace {
+
+std::vector<float> randomLogits(int rows, int vocab, uint32_t seed) {
+  std::mt19937 generator(seed);
+  std::normal_distribution<float> normal(0.0f, 2.0f);
+  std::vector<float> logits(static_cast<size_t>(rows) * vocab);
+  for (float& value : logits) {
+    value = normal(generator);
+  }
+  return logits;
+}
+
+}  // namespace
+
+TEST(next_uniform_is_the_number_sample_consumes) {
+  const std::vector<float> logits = randomLogits(1, 64, 5);
+  Sampler a(makeParams(1.0f, 0, 0.9f, 77));
+  Sampler b(makeParams(1.0f, 0, 0.9f, 77));
+  // b only draws the number; a samples. After one step both must be at the same point of the sequence.
+  const float u = b.nextUniform();
+  EXPECT_TRUE(u >= 0.0f && u < 1.0f);
+  a.sample(logits.data(), 64);
+  EXPECT_EQ(a.nextUniform(), b.nextUniform());
+}
+
+TEST(greedy_samplers_draw_no_number) {
+  const std::vector<float> logits = randomLogits(1, 64, 6);
+  Sampler greedy(makeParams(0.0f, 0, 1.0f, 3));
+  EXPECT_TRUE(greedy.isGreedy());
+  greedy.sample(logits.data(), 64);
+  Sampler untouched(makeParams(0.0f, 0, 1.0f, 3));
+  EXPECT_EQ(greedy.nextUniform(), untouched.nextUniform());
+}
+
+TEST(sample_requests_gives_each_request_its_own_parameters_and_generator) {
+  constexpr int VOCAB = 128;
+  constexpr int REQUESTS = 4;
+  const std::vector<float> logits = randomLogits(REQUESTS, VOCAB, 8);
+  const SamplingParams params[REQUESTS] = {makeParams(0.0f, 0, 1.0f, 1), makeParams(1.0f, 0, 0.9f, 2),
+                                           makeParams(0.7f, 10, 1.0f, 3), makeParams(1.3f, 5, 0.5f, 4)};
+  // Reference: every request sampled alone, step after step.
+  std::vector<std::vector<int>> alone(REQUESTS);
+  for (int r = 0; r < REQUESTS; ++r) {
+    Sampler sampler(params[r]);
+    for (int step = 0; step < 20; ++step) {
+      alone[r].push_back(sampler.sample(logits.data() + static_cast<size_t>(r) * VOCAB, VOCAB));
+    }
+  }
+  // Batched: one row per request, with that request's sampler.
+  std::vector<Sampler> samplers;
+  for (int r = 0; r < REQUESTS; ++r) {
+    samplers.emplace_back(params[r]);
+  }
+  std::vector<Sampler*> pointers;
+  for (Sampler& sampler : samplers) {
+    pointers.push_back(&sampler);
+  }
+  std::vector<int> tokens(REQUESTS);
+  for (int step = 0; step < 20; ++step) {
+    sample_requests(pointers.data(), logits.data(), REQUESTS, VOCAB, tokens.data());
+    for (int r = 0; r < REQUESTS; ++r) {
+      EXPECT_EQ(tokens[r], alone[r][step]);
+    }
+  }
+}
+
+TEST(a_request_gives_the_same_tokens_whoever_shares_its_batch) {
+  constexpr int VOCAB = 128;
+  const std::vector<float> logits = randomLogits(3, VOCAB, 9);
+  const float* mine = logits.data();
+  std::vector<int> reference;
+  {
+    Sampler sampler(makeParams(1.0f, 0, 0.9f, 42));
+    for (int step = 0; step < 30; ++step) {
+      reference.push_back(sampler.sample(mine, VOCAB));
+    }
+  }
+  // Same request, now in batches of different size and position, next to other requests.
+  Sampler me(makeParams(1.0f, 0, 0.9f, 42));
+  Sampler other1(makeParams(1.0f, 0, 1.0f, 100));
+  Sampler other2(makeParams(0.0f, 0, 1.0f, 101));
+  for (int step = 0; step < 30; ++step) {
+    std::vector<float> rows;
+    std::vector<Sampler*> batch;
+    if (step % 3 == 0) {  // alone
+      rows.assign(mine, mine + VOCAB);
+      batch = {&me};
+    } else if (step % 3 == 1) {  // first of three
+      rows = logits;
+      batch = {&me, &other1, &other2};
+    } else {  // last of two
+      rows.assign(logits.begin() + VOCAB, logits.begin() + 2 * VOCAB);
+      rows.insert(rows.end(), mine, mine + VOCAB);
+      batch = {&other1, &me};
+    }
+    std::vector<int> tokens(batch.size());
+    sample_requests(batch.data(), rows.data(), static_cast<int>(batch.size()), VOCAB, tokens.data());
+    const size_t myPosition = step % 3 == 2 ? 1 : 0;
+    EXPECT_EQ(tokens[myPosition], reference[step]);
+  }
+}
+
+TEST(top_k_one_is_greedy_even_when_two_different_logits_give_the_same_float_probability) {
+  // exp(-1e-9 - 0) rounds to exactly 1.0f, so both probabilities are 0.5f although the logits differ. The order
+  // must follow the logits (token 1 is larger), not the ids; ordering the equal probabilities by id would give
+  // token 0 and break "top_k = 1 is greedy" (D24). Found by the GPU comparison (D42).
+  const std::vector<float> logits = {-1e-9f, 0.0f};
+  for (uint32_t seed = 0; seed < 20; ++seed) {
+    Sampler sampler(makeParams(1.0f, 1, 1.0f, seed));
+    EXPECT_EQ(sampler.sample(logits.data(), 2), 1);
+    Sampler nucleus(makeParams(1.0f, 0, 0.1f, seed));  // top-p keeps only position 0 as well
+    EXPECT_EQ(nucleus.sample(logits.data(), 2), 1);
+  }
+}
+
+TEST(sample_with_uniform_takes_the_number_it_is_given) {
+  const std::vector<float> logits = {std::log(4.0f), std::log(2.0f), 0.0f, 0.0f};  // probabilities 0.5 0.25 0.125 0.125
+  Sampler sampler(makeParams(1.0f, 0, 1.0f, 1));
+  EXPECT_EQ(sampler.sampleWithUniform(logits.data(), 4, 0.0f), 0);
+  EXPECT_EQ(sampler.sampleWithUniform(logits.data(), 4, 0.6f), 1);
+  EXPECT_EQ(sampler.sampleWithUniform(logits.data(), 4, 0.8f), 2);
+  EXPECT_EQ(sampler.sampleWithUniform(logits.data(), 4, 0.99f), 3);
+  // It does not touch the generator: the next number is still the first of the sequence.
+  Sampler fresh(makeParams(1.0f, 0, 1.0f, 1));
+  EXPECT_EQ(sampler.nextUniform(), fresh.nextUniform());
+}
+
+TEST(sample_requests_rejects_a_missing_sampler) {
+  const std::vector<float> logits(8, 0.0f);
+  Sampler* samplers[1] = {nullptr};
+  int token = 0;
+  bool threw = false;
+  try {
+    sample_requests(samplers, logits.data(), 1, 8, &token);
+  } catch (const std::invalid_argument&) {
+    threw = true;
+  }
+  EXPECT_TRUE(threw);
+}
+
 int main() {
   return RUN_ALL_TESTS();
 }

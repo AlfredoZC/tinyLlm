@@ -618,6 +618,226 @@ en el momento en que ocurre.
   "no data race reported". Los dos programas que se omitieron en esa corrida (los más lentos: unos 3 y 8 minutos bajo TSan) se corrieron
   por separado con el mismo lanzador: 20 y 17 pruebas, cero avisos. `test_thread_pool` y `test_cpu_ops_mt` se repitieron 5 veces cada uno.
 
+### D40. Un `Sampler` por petición y un lote que sólo reparte filas (2026-12-17)
+- **Decisión:** cada petición del servidor tiene su propio `Sampler` (generador `mt19937`, parámetros y semilla).
+  `sample_requests(samplers, logits, n, vocab, tokens)` toma una fila de logits por petición y la muestrea con el
+  `Sampler` de esa fila; `GpuSampler::sampleRequests` hace lo mismo en la GPU. Una fila greedy no consume ningún
+  número aleatorio. El resultado de una petición depende sólo de su sampler y de su fila, no de qué otras
+  peticiones comparten el lote ni de en qué posición va: está probado con la misma petición sola, primera de
+  tres y última de dos, en CPU y en GPU, con 30 y 12 pasos seguidos. `Sampler` ganó tres cosas públicas:
+  `isGreedy()`, `nextUniform()` (el número que `sample` gasta) y `sampleWithUniform(logits, vocab, u)` (el
+  mismo cálculo con el número dado, sin tocar el generador); `sample` es `nextUniform()` más
+  `sampleWithUniform`. Un lote rechazado (sampler nulo, vocabulario fuera de rango) no adelanta ningún generador.
+- **Alternativas:** un solo generador compartido por el lote (el resultado de una petición dependería de las
+  otras y del orden, y dos peticiones con la misma semilla por defecto 0 repetirían el mismo texto); una semilla
+  derivada del índice de fila (cambia el resultado según la posición en el lote); un generador en la GPU con un
+  estado por fila (Philox o xorshift: no hay equivalente en el curso y habría que reproducirlo en la CPU para
+  poder comparar).
+- **Por qué:** el servidor mezcla peticiones que entran y salen del lote en cada paso; si el token de una
+  petición cambiara por quién la acompaña, no se podría reproducir una conversación ni probar el servidor.
+- **Afecta a:** `src/sampling/sampler.{h,cpp}` (cierra el primer punto de "Pendientes de diseño"), el servidor
+  (usará un `Sampler` por conexión) y `bench_sampling`, que mide con un sampler por fila.
+
+### D41. Muestreo en la GPU: un bloque por fila, un kernel por paso y uno fusionado (2026-12-17)
+- **Decisión:** `src/sampling/gpu_sampling.{h,cu}`. Un bloque de 256 hilos por fila de logits `[rows, vocab]`
+  (D48). Hay un kernel por paso, cada uno con su versión CPU y su test: `argmax_kernel` (greedy),
+  `softmax_kernel` (temperatura y softmax), `sort_kernel` (orden de mayor a menor con empates por id menor),
+  `top_k_select_kernel` (los k mejores), `scan_kernel` (suma acumulada), `top_p_count_kernel` (cuántos puestos
+  deja el top-p) y `draw_kernel` (el sorteo); y uno fusionado, `sample_kernel`, que encadena todo en memoria
+  compartida y es el que usa `GpuSampler`. Cada kernel es una plantilla sobre `GpuImpl` (`Naive` u `Optimized`,
+  D45) y tiene una función de lanzamiento `gpu_<paso>_rows` que espera al kernel y lanza `std::runtime_error` si
+  falla. Convención de nombres: `<paso>_kernel<GpuImpl>` para los kernels, `gpu_<paso>_rows` para los
+  lanzadores, funciones `__device__` en snake_case como en el curso (`block_max`, `warp_sum`, `inclusive_scan`),
+  clase `GpuSampler`. La cabecera `gpu_sampling.h` tiene la tabla de "qué archivo del curso imita cada kernel".
+  Los pasos y su orden son los de `Sampler` (D21): temperatura, softmax, orden, corte top-k, renormalizar, corte
+  top-p, sorteo.
+- **Por qué un bloque por fila:** una fila de 1024 logits son 4 KB y sus probabilidades más los ids son 8 KB, caben
+  en memoria compartida; con un bloque por fila las reducciones (máximo y suma), el scan y el orden no
+  necesitan otro bloque ni sincronización global, y el kernel fusionado lee los logits una vez y escribe un
+  token. Un lote de 64 filas son 64 bloques independientes. El costo es que un lote de 1 usa un solo SM de la
+  GPU: no hay nada que ganar ahí, y el cruce con la CPU (E12) lo muestra.
+- **Por qué fusionado y también por pasos:** la versión fusionada evita escribir y leer las probabilidades en
+  memoria global entre pasos (cada paso suelto cuesta 4 a 6 µs de kernel aun para una fila, E11, del orden del costo
+  fijo de un lanzamiento: un kernel por paso lo multiplicaría por seis); los kernels por pasos existen porque la asignación pide que cada kernel
+  tenga su versión CPU y su test, y porque permiten medir cada paso (E11).
+- **Dos atajos del fusionado, con su razón:** (1) el recorte top-k no pone ceros: sólo los primeros
+  `m = min(top_k, vocab)` puestos pueden salir, así que renormalizar, acumular y sortear sobre `m` puestos
+  equivale al pase de la CPU sobre la fila con ceros (los ceros no suman, repiten el último valor del scan y no
+  tienen peso); (2) la segunda suma acumulada de la CPU (la de después del top-p) no se calcula: hasta el corte
+  es igual a la primera y después es constante, así que el sorteo recorre sólo los puestos que quedan.
+- **Alternativas:** un bloque por varias filas (con vocabulario 1024 no hay trabajo para repartir y se pierde la
+  memoria compartida por fila); varios bloques por fila (obliga a sincronizar entre bloques para ordenar 1024
+  valores, que no lo justifican); CUB o Thrust (prohibidos por el enunciado, sección 5).
+- **Afecta a:** CMake (el `.cu` y `tests/test_gpu_sampling.cu` entran solos; el build sin CUDA los compila como
+  C++ con `cuda_compat.h`) y al servidor, que llamará a `GpuSampler`.
+
+### D42. Los tokens se ordenan por el logit dividido por la temperatura, no por la probabilidad (2026-12-17)
+- **Decisión:** `Sampler` y la GPU ordenan por el logit ya dividido por la temperatura (empates por id menor) y
+  después toman las probabilidades en ese orden. Antes (D22) se ordenaba por la probabilidad en float. Cambia
+  `Sampler::sampleWithUniform` (un vector más, `scaled_`) y `sort_by_probability_sequential` se reutiliza sin
+  cambios (ordena cualquier arreglo de floats). En la GPU los kernels `sort_kernel`, `top_k_select_kernel` y el
+  fusionado ordenan esa clave; el fusionado guarda la clave, ordena y recién entonces calcula
+  `exp(clave - máximo) / suma` para los `m` puestos que pueden salir.
+- **Por qué:** (1) corrige un error real: con logits `{-1e-9, 0}` las dos probabilidades son exactamente 0,5f
+  (`exp(-1e-9)` redondea a 1), el desempate por id ponía primero al token 0 y `top_k = 1` daba el token 0
+  aunque el logit mayor es el del token 1, contra lo que dice D24 ("top_k = 1 es greedy a cualquier
+  temperatura"); P26 tiene el síntoma y el test. (2) Hace que el orden sea idéntico en CPU y GPU: dividir por la
+  temperatura es una operación IEEE exacta en las dos, mientras que `exp` y las sumas difieren en los últimos
+  bits, y un orden por probabilidad podía intercambiar dos puestos casi empatados.
+- **Cuándo da lo mismo que D22:** siempre que logits distintos den probabilidades distintas, y con logits
+  iguales (que dan probabilidades iguales) el empate se resuelve igual, por id menor.
+- **Alternativas:** ordenar por la probabilidad y compararla con una tolerancia (un orden con tolerancia no es un
+  orden total, el merge sort y la red bitónica dejarían de coincidir); mantener D22 y aceptar que `top_k = 1`
+  no sea greedy en esos casos (rompe una regla documentada).
+- **Afecta a:** D22 (queda reemplazada en lo que se ordena; el algoritmo, la estabilidad y el desempate por id no
+  cambian), `tests/test_sampling.cpp` (un test nuevo) y a todo lo que compare tokens entre CPU y GPU.
+
+### D43. El número aleatorio lo genera la CPU por petición y la GPU sólo lo recibe; qué significa "mismo token" (2026-12-17)
+- **Decisión:** el kernel recibe un `u` en [0, 1) por fila, calculado en la CPU con el generador de esa petición
+  (`Sampler::nextUniform`, que usa `uniform_from_random_bits` de D23). La GPU no tiene generador. Una fila greedy
+  no recibe ni gasta ningún número. Con los mismos logits, parámetros y `u`, la GPU elige el token de la CPU salvo
+  cuando una suma en otro orden mueve un valor acumulado por un error de redondeo al otro lado de `u * total`
+  (o de `top_p`); el test acepta una diferencia sólo si ese error, acotado por la tolerancia declarada (D44),
+  la explica, y mide cuántas hay (E10).
+- **Por qué `u` en la CPU:** es lo único que hace posible comparar token contra token: los dos lados usan el mismo
+  número y la misma secuencia del mismo generador, así que una petición da lo mismo en la CPU y en la GPU y el
+  estado de su generador queda igual después (probado: el siguiente número es el mismo). Un generador en la GPU
+  daría otra secuencia y sólo se podría comparar por frecuencias (D23 ya lo dice para PyTorch).
+- **El orden de las sumas:** la CPU suma en secuencia y la GPU en árbol, por warps y por bloques de 4 o 16
+  elementos por hilo, así que dos sumas de 4096 términos pueden diferir en 2e-6 (medido) aunque los términos sean
+  los mismos. Eso no se puede evitar sin sumar en el mismo orden que la CPU, que serializaría el kernel. Lo que
+  se hace es acotarlo y demostrar que explica las diferencias: cuando hay un token distinto, el test recalcula la
+  CPU, lista los cortes top-p que la tolerancia permite y comprueba que todos los límites acumulados entre la
+  posición de la CPU y la de la GPU están a menos de la tolerancia del punto del sorteo.
+- **Casos exactos:** logits iguales dan probabilidades que son potencias de dos (`1/1024`) y sumas que son exactas en
+  cualquier orden, así que hay tests con `u` justo en un límite (`k / 1024`, el float anterior, el posterior)
+  y con `top_p` justo en `0,5` y en el float siguiente: ahí CPU y GPU deben coincidir siempre.
+- **Alternativas:** un generador Philox en la GPU (D23); sumar la GPU en el orden de la CPU (un hilo por fila);
+  comparar sólo por frecuencias (no detecta un error de un puesto).
+
+### D44. Tolerancias declaradas para los kernels (2026-12-17)
+- **Decisión:** probabilidades (softmax): `|gpu - cpu| <= 1e-6` absoluto; suma acumulada: `|gpu - cpu| <= 1e-5 *
+  total`; tokens, orden, cuentas de top-p y posiciones del sorteo: exactos. Entran en `tests/test_gpu_sampling.cu`
+  con la cuenta en un comentario.
+- **Por qué esos números:** una probabilidad vale a lo sumo 1. `expf` de CUDA difiere del de la CPU en hasta 2 ulp
+  (2,4e-7 relativo), la suma de 4096 términos en otro orden en unos pocos ulp y la división agrega un
+  redondeo: la diferencia máxima medida fue 1,3e-7 (hasta 4096 logits normales, temperatura 0,5 a 2,5), diez veces
+  menos que 1e-6. Un valor acumulado redondea con 6e-8 relativo en cada suma: dos órdenes de 4096 términos
+  positivos difieren como mucho 4096 * 6e-8 = 2,4e-4 en el peor caso y alrededor de raíz(4096) * 6e-8 = 4e-6 en
+  promedio; se midió 1,8e-6 como máximo. 1e-5 deja un margen de 5 veces sobre lo medido y detecta un offset
+  de scan mal sumado siempre que el tramo afectado pese más de 1e-5 (el de un hilo en las primeras posiciones, que
+  tienen probabilidades de 1e-3 o más, lo hace).
+- **Alternativas:** una tolerancia relativa por elemento (una probabilidad de 1e-8 pasaría con error 100%: lo que
+  importa es el efecto sobre la suma acumulada y el sorteo); una tolerancia pegada a lo medido (1e-7, falla con
+  otro orden de sumas sin que haya error).
+
+### D45. Dos versiones de cada kernel: la ingenua y la optimizada (2026-12-17)
+- **Decisión:** `Naive` hace lo que el curso enseña primero y `Optimized` reemplaza la parte lenta; ambas se
+  conservan y se prueban con los mismos tests.
+  - Reducción de máximo y suma en el bloque: Naive es el árbol en memoria compartida de
+    `ec2/08_reduction/04_shared_memory_kernel.cu` (8 pasos con `__syncthreads` para 256 hilos); Optimized es una
+    mariposa con `__shfl_xor_sync` dentro de cada warp (`05/06_warp_*`) y 8 parciales combinados en el mismo
+    orden por todos los hilos (el máximo y la suma quedan en todos los hilos, sin difundir).
+  - Argmax: igual, con pares (valor, índice) y el desempate por índice menor; cada hilo toma antes el mejor de
+    sus elementos (`11_coarsened_max_kernel.cu`), así que sirve para cualquier vocabulario.
+  - Scan: el scan "coarsened" de `ec2/09_scan/05_coarsened_scan.cu` (cada hilo acumula su tramo contiguo, se
+    acumulan los totales de los tramos y se suma el total de la izquierda); la fase 2 es Kogge-Stone en memoria
+    compartida en Naive y Kogge-Stone con `__shfl_up_sync` dentro de cada warp en Optimized.
+  - Orden: Naive es un orden por enumeración (cada elemento cuenta cuántos van antes que él, O(V^2) trabajo, sin
+    mover datos hasta conocer todos los puestos); Optimized es una red bitónica en memoria compartida
+    (`log2(n) * (log2(n) + 1) / 2` etapas de comparaciones independientes, 55 para 1024), con las `n / 2` parejas
+    de cada etapa repartidas entre todos los hilos. El criterio (clave descendente, id ascendente) es un orden
+    total, así que las dos dan el resultado del merge sort estable de la CPU (D22).
+  - Sorteo: Naive recorre con un hilo como `draw_from_cumulative_sequential`; Optimized prueba todas las posiciones
+    a la vez (una sola cumple "cruza el punto aquí y no antes").
+  - Top-k chico: selección (D46), sólo en Optimized.
+- **Técnicas que el curso no trae:** el orden por enumeración y la red bitónica. El curso sólo nombra la red
+  bitónica en `ec2/12_sorting/README.md` (sección 10) sin código, y su merge sort (`05_merge_sort.cu`) es para
+  arreglos grandes en varios bloques con `co_rank`, mucho más complejo de lo que necesita una fila de 1024 en un
+  bloque. Se agregaron porque con un vocabulario de 1024 el orden es lo que más cuesta (E11) y porque son
+  comparaciones que no dependen de los datos, sin divergencia.
+- **Alternativas:** el merge sort de `05_merge_sort.cu` en memoria compartida (necesita un segundo buffer de la
+  misma fila y `co_rank`; la red bitónica trabaja en el lugar); radix sort (`12_sorting/01..04`: ordena
+  enteros y los floats necesitan una transformación de bits, y 32 bits son 8 pasadas de 4 bits con un scan cada
+  una); reducciones sólo con atómicos (`08_multi_block_atomic.cu`: no hace falta con un bloque por fila).
+- **Medido:** E11.
+
+### D46. Para un top-k de hasta 32 se seleccionan los k mejores en vez de ordenar la fila (2026-12-17)
+- **Decisión:** en la versión Optimized, si `0 < top_k < vocab` y `top_k <= GPU_TOPK_SELECT_MAX` (32), el kernel
+  fusionado no ordena la fila: hace `k` rondas del argmax del bloque, cada una toma el mejor de los que quedan
+  (el id menor si hay empate) y lo marca con NaN, que `is_better` nunca prefiere (así un `-inf` real sigue
+  siendo seleccionable). Los `k` elegidos salen ya ordenados como saldrían del orden completo, y el resto del
+  pipeline (renormalizar, scan, top-p, sorteo) trabaja sobre esos `k`. Naive siempre ordena.
+- **Por qué 32:** el costo de la selección crece con `k` (cada ronda es una reducción del bloque más dos
+  barreras) y el de la red bitónica no depende de `k`. Medido con vocabulario 1024 (kernel, ms, lote 1 y lote 64):
+  `k = 1`: 0,0061 y 0,0102; 8: 0,0082 y 0,0174; 16: 0,0113 y 0,0246; 24: 0,0143 y 0,0317; 32: 0,0171 y 0,0389;
+  con orden completo (k = 33): 0,0225 y 0,0521. Cada ronda cuesta unos 0,0003 ms, así que la selección deja de
+  ganar cerca de `k = 48`; 32 es una potencia de dos por debajo de ese cruce, con margen, y es el tamaño de los
+  arreglos compartidos de los elegidos (`SELECT_MAX`), que son memoria por bloque.
+- **Alternativas:** un umbral de 16 (primera versión: el cruce se midió después y deja ganancia sin usar entre 17 y
+  32); un umbral de 48 (empate con el orden completo, sin margen); ordenar siempre (la red bitónica 0,0225 ms contra 0,0061 ms
+  para `k = 1`, un factor 3,7).
+- **Respuesta a la pregunta de la sección 4 (la forma más barata de top-k/top-p):** el top-k con k chico se
+  resuelve con k reducciones de máximo, O(k * V), y no hace falta ordenar; el top-p no sabe de antemano cuántos
+  tokens necesita (depende de las probabilidades), así que necesita el orden completo y un scan: la red bitónica
+  de 1024 elementos son 55 etapas y 0,02 ms de kernel. En la GPU vale la pena hacer todo el muestreo cuando
+  los logits ya están allí (copiar `batch * 1024 * 4` bytes de ida y vuelta cuesta más que el kernel, E14); si los
+  logits están en la CPU, la GPU gana con lote de 4 a 16 según el vocabulario (E12).
+
+### D47. Vocabulario máximo 4096 en el muestreo con memoria compartida; el greedy acepta cualquiera (2026-12-17)
+- **Decisión:** `GPU_SAMPLING_MAX_VOCAB = 4096`. Una fila ocupa `4096 * (4 + 4)` bytes = 32 KB de los 48 KB de memoria
+  compartida estática por bloque (las probabilidades o claves en float y los ids en int), más unos cientos de
+  bytes de parciales de reducción. `GpuSampler` lanza `std::invalid_argument` si algún `vocab` no greedy lo supera;
+  si todas las filas son greedy acepta cualquier vocabulario, porque el argmax no usa memoria compartida (E14
+  lo mide con 16384 y 65536). El tamaño de los arreglos es el máximo, no el vocabulario de cada lanzamiento
+  (la ocupación es la misma para 16 que para 4096: unos 3 bloques por SM con los 100 KB de un SM de la RTX 4050).
+- **Por qué:** el modelo del proyecto tiene vocabulario 1024, así que 4096 deja 4 veces de margen para el
+  barrido del cruce sin cambiar el diseño. Ordenar más de 4096 valores obliga a sacar la red bitónica de la
+  memoria compartida de un bloque (varios bloques o memoria global) o a usar un radix sort por varios bloques, y
+  no hay modelo que lo pida.
+- **Limitaciones declaradas:** memoria compartida dinámica del tamaño exacto de la fila daría más bloques por SM
+  para vocabularios chicos; `launch` de `cuda_compat.h` no tiene el tercer parámetro del lanzamiento y ampliar ese
+  archivo compartido queda fuera de este trabajo. Los logits NaN no se validan (D24): con NaN el orden por
+  enumeración puede repetir puestos.
+
+### D48. Bloque de 256 hilos en la GPU y de 64 en la emulación sin CUDA (2026-12-17)
+- **Decisión:** `GPU_SAMPLING_BLOCK_THREADS` es 256 con nvcc y 64 cuando el `.cu` se compila como C++.
+- **Por qué 256 (razonado, no se midió contra otros tamaños):** una fila de 1024 son 4 elementos por hilo y 8 warps; divide a 4096 (16 por hilo en los
+  registros del orden por enumeración); la RTX 4050 admite 1536 hilos por SM, es decir 6 bloques de 256, y la
+  memoria compartida (32 KB) limita a 3, así que 256 ya no es lo que limita la ocupación. Con 128 cada hilo
+  haría el doble de trabajo en las etapas de la red bitónica; 512 igualaría las 512 parejas de una fila de 1024
+  pero deja hilos sin trabajo con vocabularios menores y baja a 3 los bloques por SM por cantidad de hilos
+  (1536 / 512), igual que la memoria compartida.
+- **Por qué 64 en la emulación:** `cuda_compat.h` crea un hilo del sistema por hilo del bloque y cada barrera
+  gira cediendo la CPU: con 256 hilos el test tardó más de 9 minutos (P25). Con 64 (dos warps) siguen
+  ejercitados los caminos de varios warps (parciales por warp, offsets del scan) y el test corre en segundos.
+  Los tests usan además menos tamaños y filas sin GPU (`REAL_GPU` en el test).
+
+### D49. Cómo se mide el muestreo y qué filas escribe el benchmark (2026-12-17)
+- **Decisión:** `bench_sampling --device cpu|cpu-mt|gpu` con el método de D25 (mediana de 10 corridas tras 3 de
+  calentamiento, mínimo y máximo) y el CSV de D26. Sin argumentos hace lo de antes (CPU secuencial, top-p 0,9,
+  vocabulario 1024, lote 1 y 64) y las filas son las mismas (`S5`, `top-p 0.9, vocab 1024, batch 64`, modo
+  `cpu-seq`), así que `scripts/bench_ours.sh` no cambia. Opciones nuevas: `--vocabs` y `--batches` (listas),
+  `--sampling topp|greedy|steps`, `--top-k`, `--impl naive|optimized`, `--threads`. Cada petición del lote tiene su
+  propio `Sampler` (D40), también en el CPU.
+  - `cpu-seq` / `cpu-mt-<n>`: `sample_requests` secuencial o repartido con `parallelFor` (cada franja tiene sus
+    propios samplers, no comparte nada).
+  - GPU, dos filas por caso: `gpu-opt-kernel` / `gpu-naive-kernel`, sólo el kernel con eventos de CUDA (se suben los
+    datos una vez y se lanza el kernel en cada corrida); y `gpu-opt-e2e` / `gpu-naive-e2e`, de punta a punta con
+    `steady_clock`: generar los `u` con los generadores de las peticiones, validar, copiar logits y la
+    configuración por fila (una sola copia de 16 bytes por fila, E14) al dispositivo, el kernel, la espera y la
+    copia de los tokens. Los logits están en memoria paginable del host (no `cudaMallocHost`).
+  - `--sampling steps`: cada kernel por paso, ingenuo y optimizado, escenario `S5-steps`, casos
+    `<paso>, vocab V, batch B`. `--sampling greedy`: escenario `S5-greedy`.
+  - Claves de `--case-runs` y de la sonda: `sampling:<lote>` para el caso por defecto,
+    `sampling:<tipo>:<vocab>:<lote>` en los demás, y `:kernel` para la medición del kernel.
+- **Por qué los eventos sólo alrededor del kernel:** una primera versión esperaba al kernel antes de registrar el
+  evento final y medía la latencia de la espera como si fuera kernel (P29).
+- **Por qué el benchmark rechaza `--device gpu` sin `-DUSE_CUDA=ON`:** sin CUDA los kernels corren emulados con hilos y
+  los tiempos no significan nada; mejor un error que una fila falsa en el CSV.
+- **Mediciones:** las de E11 a E14 son preliminares (el equipo no estaba ocioso); las finales se hacen con la
+  máquina quieta.
+
 ## Problemas
 
 ### P1. CMake no compila un `.cu` como C++ aunque se le fuerce el lenguaje (2026-12-14)
@@ -825,6 +1045,72 @@ en el momento en que ocurre.
   después (E3, segunda corrida) con archivos de nombre propio; los CSV de esa corrida no se guardaron en el repositorio.
 - **Cómo evitarlo:** nombres únicos para los scripts y las salidas de cada medición y mirar `ps` antes de empezar.
 
+### P25. El test de los kernels tardaba más de 9 minutos sin GPU (2026-12-17)
+- **Síntoma:** `./build-samp/test_gpu_sampling` (sin CUDA) no terminaba: `real 9m22s, user 31m15s, sys 116m6s`; el
+  proceso usaba 1679 % de CPU y la mayor parte del tiempo era del sistema operativo.
+- **Causa:** `cuda_compat.h` emula cada hilo del bloque con un hilo del sistema y cada `__syncthreads` es una espera
+  activa con `yield`. Con bloques de 256 hilos y cientos de barreras por fila (la red bitónica sola son 55
+  etapas), 16 núcleos pasan el tiempo cediéndose la CPU.
+- **Solución:** en el build sin CUDA el bloque es de 64 hilos (D48, dos warps: siguen ejercitados los caminos con
+  varios warps) y los tests con barridos grandes usan menos tamaños y filas (`REAL_GPU`); el barrido largo se
+  controla con `TINYLLM_SWEEP_ROWS`. Resultado: el test sin CUDA tarda unos 12 s en la máquina libre y 78 s dentro
+  de `ctest` mientras otros procesos usaban la CPU; con CUDA, 11 a 15 s.
+- **Cómo evitarlo:** al escribir un test para el emulador, contar las barreras por lanzamiento y poner el tamaño del
+  bloque más chico que el de la GPU.
+
+### P26. `top_k = 1` no era greedy cuando dos logits distintos daban la misma probabilidad en float (2026-12-17)
+- **Síntoma:** con logits `{-1e-9, 0}`, `Sampler(temperature 1, top_k 1).sample` devolvía el token 0 (el de logit menor) en
+  las 20 semillas probadas; `top_p = 0,1` también. D24 dice que `top_k = 1` es greedy a cualquier temperatura.
+- **Causa:** `exp(-1e-9)` redondea a 1,0f, así que las dos probabilidades son 0,5f exactamente; el orden por
+  probabilidad con empate por id ponía primero al token 0. La encontré al buscar la causa de P27 (la hipótesis
+  de entonces era que el orden de probabilidades casi iguales difería entre CPU y GPU; la hipótesis era falsa para esas
+  filas, pero revisar el orden mostró este error).
+- **Solución:** ordenar por el logit dividido por la temperatura (D42). Test primero (`top_k_one_is_greedy_even_when_...`):
+  falló antes del cambio (en las 20 semillas, con `top_k` y con `top_p`) y pasa después; el test equivalente de la GPU
+  (`different_logits_with_the_same_float_probability_are_ordered_by_logit_like_the_cpu`) también.
+- **Cómo evitarlo:** ordenar por la clave de entrada y no por un valor calculado que redondea.
+
+### P27. Tres filas de 20000 daban otro token en la GPU con vocabulario 4096 (2026-12-17)
+- **Síntoma:** `the_gpu_sampler_gets_the_same_tokens_as_the_cpu_over_random_rows_and_parameters`: `optimized vocab 4096: 3 of 20000
+  rows differ` (y las mismas 3 filas con la versión ingenua; sin diferencias con vocabulario 2, 10, 100 y 1024).
+  Con 200000 filas aparecieron 36 diferencias con 4096 y 4 con 1024, y 6 de ellas no las explicaba el sorteo.
+- **Causa:** el orden de las sumas. Medido en las filas con diferencia: las probabilidades difieren hasta 1,3e-7, el scan
+  hasta 1,8e-6 (la propia suma de la CPU tiene ese error: su `cum[last]` vale 1,0000021 y 0,9999971 en dos filas),
+  el orden de los tokens es idéntico en las tres. Un valor acumulado con error de 1e-6 mueve el puesto que
+  cruza `u * total` cuando las probabilidades de esa zona son menores que ese error (las de la cola: de 1e-8 a
+  1e-5), y mueve un corte top-p cuando `before[i]` queda a menos de 1e-6 de `p` (eso explicó las 6 filas que el sorteo
+  no explicaba, todas con `top_p < 1`).
+- **Solución:** no es un error del kernel sino la consecuencia de otro orden de sumas (D43). El test compara exacto donde
+  las sumas son exactas y, en el barrido aleatorio, acepta una diferencia sólo si la tolerancia de D44 la explica
+  (sorteo cerca de un límite o corte top-p dentro de la tolerancia); una diferencia no explicada falla. E10 mide
+  cuántas hay.
+- **Cómo evitarlo / límite:** la diferencia no desaparece con otro algoritmo de suma; es del orden de 2e-5 por fila con 1024
+  logits y 1,4e-4 con 4096 (E10). No se intentó sumar en doble precisión: cambiaría la CPU respecto de PyTorch.
+
+### P28. Un nombre de script genérico en la carpeta temporal compartida ejecutó el script de otro trabajo (2026-12-17)
+- **Síntoma:** al lanzar mi barrido de `bench_sampling` como `sweep.sh`, `ps` mostraba `bench_engine --threads 8` y el
+  log no tenía mis filas de muestreo; unos 11 minutos de pruebas del motor corrieron a la vez que otras que ya
+  estaban en marcha, y borré (`rm -f $OUT/*.csv`) los CSV de esa otra carpeta de salida.
+- **Causa:** otro trabajo escribió su propio `sweep.sh` en la misma carpeta temporal compartida un minuto antes; mi
+  comando ejecutó el archivo que había en ese momento, no el mío.
+- **Solución:** corté mi proceso (`kill` de mi `bash` y de su `bench_engine`), renombré mis scripts con prefijo
+  propio (`samp_...`) y rehice los barridos. Las mediciones de motor y tokenizador de esa ventana de tiempo
+  (01:52 a 02:03) hay que repetirlas, porque estuvieron con la CPU compartida y sus CSV pudieron borrarse.
+- **Cómo evitarlo:** nombres de scripts temporales con prefijo del trabajo, y abrir el archivo (`head`) antes de
+  ejecutarlo si otro proceso escribe en la misma carpeta.
+
+### P29. El tiempo del kernel con eventos de CUDA incluía la latencia de esperar al kernel (2026-12-17)
+- **Síntoma:** el kernel fusionado optimizado, vocabulario 1024, lote 1, medía 0,0711 ms con eventos; la versión
+  corregida 0,0343 ms (antes del cambio de la red bitónica) y el tiempo por paso sumaba menos que el total.
+- **Causa:** `launch_rows` llamaba a `cudaDeviceSynchronize` antes de que `GpuSampler::run` registrara el evento
+  final, así que el intervalo medido incluía lo que tarda el procesador en volver de la espera (decenas de µs, tanto
+  como el propio kernel).
+- **Solución:** un alcance `TimedLaunches` desactiva la espera dentro de la medición: se registra el evento de inicio,
+  se lanza, se registra el evento final y recién después se espera (`cudaEventSynchronize`); lo usan `run()` y
+  `gpu_step_times`. Verificado: el kernel fusionado medido por pasos (0,0236 ms con 1024 y lote 1) y el medido por `run()` (0,0215 ms)
+  coinciden.
+- **Cómo evitarlo:** nunca poner una espera del procesador entre dos eventos que miden un kernel.
+
 ## Experimentos realizados
 
 ### E1. ¿Cuántos pasos de entrenamiento? (2026-12-15)
@@ -1030,13 +1316,117 @@ en el momento en que ocurre.
   deja de repartir bien la codificación (menos de 3 franjas en las pasadas tardías). Quedó en 2^18 (D36). Ni con el mejor valor se
   pasa de 2 veces sobre CPU-seq en el entrenamiento con 4 hilos (1,66 s contra unos 3,2 s) ni de 1,7 en la codificación.
 
+### E10. ¿Cuántas veces la GPU elige otro token que la CPU con los mismos logits y el mismo número? (2026-12-17)
+- **Pregunta:** D43 acepta que otro orden de sumas cambie el token cuando el sorteo cae cerca de un límite
+  acumulado. ¿Con qué frecuencia pasa y depende del vocabulario?
+- **Método:** `TINYLLM_SWEEP_ROWS=200000 ./build-samp-cuda/test_gpu_sampling`: por vocabulario, 200000 filas de logits
+  normales (desviación 2) con temperatura de {0; 0,3; 0,7; 1; 1,5}, top-k de {0, 1, 3, 8, 16, 17, 32, 33, 40,
+  5000}, top-p de {0,05; 0,5; 0,9; 1} y un `u` al azar por fila; se cuentan las filas con otro token y cuántas no las
+  explica la tolerancia de D44.
+- **Resultado (200000 filas por vocabulario, ingenua / optimizada):** vocabulario 2, 10 y 100: 0 / 0 diferencias; 1024: 4 / 4
+  (2e-5 por fila); 4096: 27 / 28 (1,4e-4 por fila). No explicadas por la tolerancia: 0 en todas. Una corrida anterior con otro
+  juego de top-k dio 36 y 35 con 4096; el orden de magnitud no cambia.
+- **Lectura:** con vocabulario 100 o menor no hubo ninguna diferencia; la tasa sube con el vocabulario porque las
+  probabilidades de la cola caen por debajo del error de redondeo de una suma cercana a 1 (2e-6 medido). Las
+  versiones ingenua y optimizada difieren casi igual (se suman casi igual de mal en otro orden). Todas las diferencias
+  caen a menos de la tolerancia declarada de un límite del sorteo o del corte top-p, que es lo que el test
+  exige. Con 20000 filas (lo que corre el test) hay 0 con vocabulario 1024 y 3 con 4096.
+
+### E11. Ingenuo contra optimizado, paso por paso (2026-12-17)
+- **Pregunta:** ¿qué paso del muestreo cuesta, y cuánto gana cada optimización?
+- **Método:** `bench_sampling --device gpu --sampling steps --vocabs 256,1024,4096 --batches 1,64`; kernel de cada paso
+  medido con eventos de CUDA, mediana de 10 corridas tras 3 de calentamiento (D25), RTX 4050 Laptop, CUDA 12.9,
+  `Release`. Preliminar: la máquina no estaba ociosa.
+- **Resultado (ms, mediana; ingenuo / optimizado):**
+
+  Orden de las columnas en cada línea: vocabulario 1024 lote 1, 1024 lote 64, 4096 lote 1, 4096 lote 64.
+  - argmax: 0,0045 / 0,0041; 0,0045 / 0,0050; 0,0048 / 0,0041; 0,0061 / 0,0061.
+  - softmax: 0,0055 / 0,0051; 0,0062 / 0,0056; 0,0075 / 0,0072; 0,0113 / 0,0106.
+  - orden: 0,0553 / 0,0203; 0,1546 / 0,0460; 0,8213 / 0,0690; 2,3760 / 0,2099.
+  - scan: 0,0049 / 0,0045; 0,0061 / 0,0056; 0,0088 / 0,0082; 0,0225 / 0,0213.
+  - sorteo: 0,0133 / 0,0051; 0,0137 / 0,0049; 0,0376 / 0,0069; 0,0389 / 0,0211.
+  - fusionado: 0,0818 / 0,0236; 0,1843 / 0,0543; 1,1743 / 0,0799; 2,7441 / 0,2376.
+
+- **Lectura:** el orden es lo que cuesta (con 1024 y con 4096 son del 85 al 88 % del kernel fusionado optimizado). El
+  orden por enumeración crece con V al cuadrado (de 1024 a 4096: 15 veces, 0,055 a 0,82 ms) y la red bitónica casi
+  con V log2(V)^2 (3,4 veces); el fusionado optimizado es 3,4 veces más rápido que el ingenuo con 1024 y de 12 a 15 con
+  4096. Argmax, softmax y scan están en el piso de unos 4 a 6 µs de un kernel de una fila (una sola barrera, cuatro
+  elementos por hilo): las reducciones con warps no se notan con 256 hilos, y se anotan igual porque con un bloque
+  más grande o un vocabulario mayor serían lo que cuenta. El sorteo ganó con la versión paralela (0,0133 a 0,0051 ms) porque el recorrido de un
+  solo hilo mira hasta 1024 puestos. Con 4096 el sorteo paralelo también se nota (0,0376 a 0,0069 ms).
+- **Primera versión de la red bitónica:** recorría todos los índices y sólo la mitad hacía una comparación (los hilos
+  con `partner > i`); medida con 1024: 0,0321 ms (lote 1) y 0,0757 ms (lote 64), con 4096: 0,1137 y 0,3624 ms.
+  Repartiendo las `n / 2` parejas entre todos los hilos bajó a 0,0195, 0,0461, 0,0695 y 0,2106 ms (1,6 a 1,7
+  veces menos). Los tests pasaron igual antes y después.
+- **Por qué sirve la comparación:** el ingenuo y el optimizado dan los mismos tokens (los mismos tests); lo que
+  cambia es el tiempo.
+
+### E12. ¿Desde qué tamaño le gana la GPU a la CPU, contando las copias? (2026-12-17)
+- **Pregunta:** la sección 6.2 pide el tiempo del kernel y el de punta a punta, y el cruce con la CPU. ¿Cuándo
+  conviene muestrear en la GPU si los logits están en la CPU?
+- **Método:** `bench_sampling --device cpu|cpu-mt|gpu --vocabs 16,64,256,1024,4096 --batches 1,4,16,64,256`, top-p 0,9,
+  mediana de 10 corridas; `cpu-mt` con 8 hilos (`parallelFor` sobre las filas); punta a punta incluye generar los `u`,
+  las dos copias a la GPU, el kernel y la copia de los tokens. Preliminar.
+- **Resultado (ms; cpu-seq / cpu-mt-8 / GPU de punta a punta, optimizada; entre paréntesis el kernel solo):**
+
+  Cada línea: cpu-seq / cpu-mt-8 / GPU de punta a punta (y, entre paréntesis, el kernel solo), para lote 1, 4, 16, 64 y 256.
+  - vocabulario 16: 0,0002 / 0,0224 / 0,135 (0,0070); 0,0007 / 0,0361 / 0,062; 0,0028 / 0,0690 / 0,055; 0,0118 / 0,0714 / 0,081; 0,0755 / 0,0844 / 0,104 (0,0297).
+  - vocabulario 64: 0,0007 / 0,0244 / 0,071; 0,0027 / 0,0331 / 0,070; 0,0135 / 0,0790 / 0,069; 0,0905 / 0,0863 / 0,074; 0,4066 / 0,1573 / 0,107.
+  - vocabulario 256: 0,0031 / 0,0255 / 0,065; 0,0193 / 0,0422 / 0,070; 0,1169 / 0,0826 / 0,128; 0,5408 / 0,1853 / 0,103; 2,1304 / 0,4982 / 0,169.
+  - vocabulario 1024: 0,0318 / 0,0614 / 0,113 (0,0215); 0,1494 / 0,0820 / 0,131; 0,6313 / 0,2136 / 0,142; 2,5668 / 0,6728 / 0,164 (0,0485); 10,40 / 2,241 / 0,422 (0,1505).
+  - vocabulario 4096: 0,1762 / 0,3167 / 0,155 (0,0736); 0,9152 / 0,2799 / 0,166; 3,048 / 0,7406 / 0,189; 12,31 / 2,606 / 0,429 (0,2166); 48,30 / 9,547 / 1,148 (0,6809).
+
+- **Lectura:** el piso de la GPU de punta a punta es de 0,06 a 0,13 ms (copias, lanzamiento, espera y la
+  generación de `u`), unas 5 veces el kernel con 1024 y lote 1. La CPU de un solo hilo gana con lote 1 y vocabulario
+  hasta 1024. El cruce de punta a punta con un hilo está en el lote 1 con 4096 logits, en 4 filas con 1024 (0,131 contra 0,149 ms), en
+  16 a 64 con 256 y en 64 con 64; con 8 hilos hace falta el doble de filas (16 con 1024; 4096 gana ya con 1 fila; con 16
+  logits ni 256 filas alcanzan). El kernel solo, con los logits ya en la GPU, es unas 50 veces más rápido que la CPU de un hilo con lote 64
+  (0,0485 contra 2,57 ms con 1024; 0,2166 contra 12,3 ms con 4096).
+- **Conclusión:** para el modelo del proyecto (vocabulario 1024), con los logits ya en la GPU el muestreo conviene siempre
+  (0,0215 contra 0,0318 ms con lote 1); si hay que copiarlos, desde 4 filas contra un hilo y 16 contra ocho hilos, y
+  no con un lote de 1.
+  Las cifras finales se miden con la máquina quieta.
+
+### E13. ¿Hasta qué `k` conviene seleccionar en vez de ordenar? (2026-12-17)
+- **Pregunta:** la selección de los `k` mejores cuesta `k` rondas; el orden completo, un tiempo fijo. ¿Dónde se cruzan?
+- **Método:** `bench_sampling --device gpu --impl optimized --top-k K --vocabs 1024 --batches 1,64 --runs 30`, kernel con
+  eventos; con el umbral en 32 (con 16 se vieron `k = 17` y `k = 40` por el camino del orden completo).
+- **Resultado (ms, lote 1 / lote 64):** `k = 1`: 0,0061 / 0,0102; 8: 0,0082 / 0,0174; 16: 0,0113 / 0,0246; 24: 0,0143 / 0,0317;
+  32: 0,0171 / 0,0389; 33 (orden completo): 0,0225 / 0,0521; 40 y 64 (orden completo): 0,0215 / 0,0510 y 0,0215 / 0,0512.
+- **Lectura:** la selección sube 0,0003 ms por ronda y el orden completo cuesta 0,0215 ms con lote 1 sin importar `k`: se
+  cruzan cerca de `k = 48`. Con `k = 32` la selección ya ahorra un 24 % del kernel; D46 deja el umbral en 32.
+
+### E14. Greedy con vocabulario grande y qué pesa más: el kernel o las copias (2026-12-17)
+- **Pregunta:** el greedy es una sola reducción. ¿Vale la pena en la GPU con logits en la CPU, y con un vocabulario de
+  16384 o 65536?
+- **Método:** `bench_sampling --sampling greedy --vocabs 1024,16384,65536 --batches 1,64` en `cpu`, `cpu-mt` (8 hilos) y `gpu`.
+- **Resultado (ms; cpu-seq / cpu-mt-8 / GPU kernel / GPU de punta a punta):**
+
+  Cada línea: cpu-seq / cpu-mt-8 / kernel de la GPU / GPU de punta a punta.
+  - 1024, lote 1: 0,0008 / 0,0096 / 0,0041 / 0,1285; lote 64: 0,0516 / 0,0983 / 0,0051 / 0,1412.
+  - 16384, lote 1: 0,0126 / 0,0363 / 0,0059 / 0,1199; lote 64: 0,8345 / 0,2947 / 0,0102 / 0,4387.
+  - 65536, lote 1: 0,0529 / 0,0860 / 0,0102 / 0,0936; lote 64: 3,4068 / 0,5739 / 0,0240 / 1,4727.
+
+- **Lectura:** con los logits en la CPU el greedy no conviene en la GPU en ningún caso medido salvo contra un
+  solo hilo con lote 64 y 16384 o más (0,44 contra 0,83 ms): el kernel tarda 0,005 a 0,024 ms, pero copiar los logits
+  (65536 * 64 * 4 B = 16,8 MB) lleva la mayor parte de 1,47 ms de punta a punta, 60 veces el kernel. El piso de unos 0,09 a 0,13 ms es el costo fijo de
+  copiar, lanzar y esperar. La razón de muestrear en la GPU es no sacar los logits: el motor GPU deja `[batch, vocab]` en
+  memoria del dispositivo y sólo vuelven los tokens (`batch * 4` bytes).
+- **Copias de la configuración (cambio hecho):** por fila se mandan temperatura, top-k, top-p y `u`: cuatro copias pequeñas
+  al principio, una sola de 16 bytes por fila después (`RowConfig`). La ganancia no se midió aislada (el equipo cambió
+  de carga entre una medición y otra: 0,24 ms antes y 0,177 ms después para 1024, lote 1); se espera que sea de unas pocas
+  decenas de microsegundos por copia evitada.
+
 ## Pendientes de diseño
 
-- **Estado del muestreo por petición (servidor):** `Sampler` tiene un solo generador y un solo juego de
-  parámetros; `sampleBatch` con ese estado no es reproducible por petición (el resultado de una petición
-  depende de qué otras comparten el lote y del orden), y la semilla por defecto 0 es la misma para todos. El
-  servidor necesita un `Sampler` por petición (su propio generador, parámetros y semilla) y que el lote sólo
-  reparta filas de logits.
+- **Estado del muestreo por petición (servidor), resuelto en D40:** `sample_requests` y `GpuSampler::sampleRequests` toman una
+  fila por petición con el `Sampler` de esa petición (su propio generador, parámetros y semilla), y el resultado de una petición no
+  depende de con quién comparte el lote. `sampleBatch` (un solo `Sampler` para todo el lote) sigue existiendo para los
+  benchmarks y las apps de una sola petición. El servidor creará un `Sampler` por petición.
+- **Muestreo en la GPU:** memoria compartida dinámica del tamaño de la fila (más bloques por SM con vocabularios
+  chicos, D47), vocabularios mayores de 4096 (hoy lanza `std::invalid_argument`), memoria del host fijada
+  (`cudaMallocHost`) y flujos para solapar las copias con el kernel, y las mediciones finales de E11 a E14 con la
+  máquina quieta.
 - **Memoria de trabajo y caché para el lote:** `runLayers` pide sus vectores temporales en cada llamada. El
   decode por lotes necesita buffers de trabajo reservados una vez (por lote máximo) y un conjunto (pool) de
   `KvCache` reusables con `reset()` en vez de reservar y llenar de ceros una caché por petición.
