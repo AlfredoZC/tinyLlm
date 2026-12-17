@@ -77,7 +77,7 @@ Train the tokenizer on a text file (writes `merges.txt`, `vocab.txt`, `train.bin
 
     build/train_tokenizer --corpus data/corpus.txt --merges 768 --out-dir data
 
-`--threads N` trains and encodes with a pool of N workers (same merges and tokens); `bench/bench_tokenizer` takes the same flag.
+`--threads N` trains and encodes with a pool of N workers (same merges and tokens). `--device gpu` (a build with `-DUSE_CUDA=ON`) uses the CUDA kernels of `src/tokenizer/gpu_bpe.cu`, with `--impl naive|optimized` (default `optimized`) choosing the version of the kernels; `--threads` cannot be combined with `--device gpu`, and `--impl` needs `--device gpu`. `bench/bench_tokenizer` takes the same three flags.
 
 Generate text with the CPU engine (greedy by default; `--temperature`, `--top-k`, `--top-p` and `--seed` switch to sampling). It prints the text, the prefill time and the time per generated token (one decode step plus its sampling):
 

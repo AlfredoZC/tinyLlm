@@ -1025,6 +1025,179 @@ en el momento en que ocurre.
 - **Tests:** `tests/apps_error_paths.sh` comprueba los valores inválidos, las combinaciones prohibidas, el aviso sin CUDA y, en
   un build con CUDA, que las dos versiones generen el mismo texto (los bytes cero del modelo de ceros).
 
+### D70. Tokenizador en la GPU: la secuencia de tokens se queda en el dispositivo durante todo el entrenamiento (2026-12-17)
+- **Decisión:** `src/tokenizer/gpu_bpe.{h,cu}`. `trainBpeGpu(impl, texto, fusiones)` aprende exactamente las fusiones, los
+  conteos y la secuencia final de `trainBpe`, y `encodeGpu(impl, fusiones, texto)` da exactamente los tokens de
+  `BpeTokenizer::encode`. El texto sube una vez (un byte por token) y un kernel lo ensancha a 16 bits; dos buffers
+  de tokens se alternan en cada ronda; la secuencia final baja una vez. Por ronda sólo viajan al procesador el mejor par
+  (8 bytes, para decidir la parada de D5 y lanzar la fusión) y el largo nuevo (4 bytes, para dimensionar los lanzamientos
+  siguientes). Cada paso es un kernel con versión ingenua y optimizada (D71) y su equivalente en CPU
+  (`count_pairs_sequential`, `find_best_pair_sequential`, `merge_pair_sequential`), y el test compara cada uno con el suyo.
+  Compila sin CUDA igual que `gpu_sampling` (pasa por `common/cuda_compat.h`); `GpuImpl` es el enum de `gpu_sampling.h`.
+- **Alternativas:** (a) la regla de la ronda en el dispositivo: un kernel de una hebra escribe el par ganador en
+  `reglas[k]` y la fusión lo lee de ahí, así el procesador espera una sola vez por ronda; se descartó porque la fusión
+  ya no sabe si el par es `izquierda == derecha` y habría que lanzar siempre el escaneo de inicios de corrida (D73), que
+  cuesta casi lo mismo que el escaneo de banderas, en 767 de las 768 rondas del corpus donde no hace falta (sólo una fusión de `data/tokenizer/merges.txt` tiene `izquierda == derecha`); (b) devolver el texto al
+  procesador en cada ronda (copias de 8 MB por ronda, inaceptable); (c) contar sólo los pares de los tokens que cambiaron
+  en la ronda anterior (conteo incremental): daría los mismos números pero deja de ser reemplazar una función por su
+  versión paralela, y el enunciado compara kernels contra CPU.
+- **Por qué:** el texto de la Biblia son 3,9 millones de tokens (7,8 MB como 16 bits) y se hacen 768 rondas; mover los
+  tokens costaría más que los kernels. Con los tokens fijos en el dispositivo la ronda es: poner en cero la tabla
+  (4 MB), contar, reducir, fusionar.
+- **Límites:** el texto tiene menos de 2^30 bytes (los escaneos usan enteros de 32 bits con signo) y el vocabulario es
+  `<= MAX_VOCAB_SIZE` como en la CPU; `trainBpeGpu` lanza `std::invalid_argument` si no se cumple. Las fusiones de
+  `encodeGpu` se validan como las de `BpeTokenizer` (una fusión sólo usa ids menores que el suyo).
+- **Verificado con:** `tests/test_gpu_bpe.cu` (21 pruebas, en la compilación sin CUDA y con CUDA) y, con CUDA, el corpus
+  entero con 256, 512 y 768 fusiones comparado con `==` contra `trainBpe` para las dos versiones; además
+  `train_tokenizer --device gpu` (naive y optimized) escribe `merges.txt`, `train.bin` y `val.bin` idénticos byte a byte
+  a los de la CPU y a los de `data/tokenizer/merges.txt`.
+
+### D71. Las dos versiones de cada kernel del tokenizador: qué cambia en cada una (2026-12-17)
+- **Decisión:** `GpuImpl::Naive` es lo que el curso enseña primero y `GpuImpl::Optimized` reemplaza la parte lenta; las dos
+  pasan los mismos tests. La tabla "kernel, equivalente en CPU, archivo del curso que imita" está en la cabecera de
+  `gpu_bpe.h`.
+  - **Conteo:** ingenuo = un átomo global por posición (`07_histogram/02_race_and_atomic.cu`); optimizado = histograma
+    privado por bloque en memoria compartida con la coarsening de `05_coarsening.cu` (D74).
+  - **Mejor par:** ingenuo = árbol en memoria compartida (`08_reduction/04_shared_memory_kernel.cu`) y dos lanzamientos
+    (parciales por bloque y un bloque que reduce los parciales, como `07_two_stage_warp_kernel.cu`); optimizado = reducción
+    por warp con `__shfl_xor_sync` (`06_warp_level_kernel.cu`), un máximo por hebra sobre sus bins (`11_coarsened_max_kernel.cu`)
+    y un solo `atomicMax` por bloque (`08_multi_block_atomic.cu`): un lanzamiento y sin arreglo de parciales (D72).
+  - **Fusión (marcar, escanear, dispersar):** ingenuo = un kernel que escribe las banderas a memoria, escaneo Kogge-Stone
+    en memoria compartida (`02_kogge_stone.cu`), un kernel que suma los totales de cada tile y el kernel de dispersión;
+    optimizado = las banderas se calculan al cargar el tile (sin arreglo de banderas), escaneo con `__shfl_up_sync`
+    dentro de cada warp, y la suma de los totales se hace en el kernel que lee el resultado (D75).
+- **Por qué dos:** el informe compara ingenuo contra optimizado (D45) y los números de E25 a E27 dicen cuánto vale cada
+  idea; en el conteo la ganancia es chica y está medida, no supuesta.
+- **Construcciones que el curso no trae:** la tabla hash en memoria compartida (D74), la clave de 64 bits con el desempate
+  (D72) y la paridad de las corridas (D73). Están dichas en la cabecera y en los comentarios de cada kernel.
+
+### D72. Mejor par: una clave de 64 bits cuyo máximo ya es el desempate de D10 (2026-12-17)
+- **Decisión:** cada bin se convierte en la clave `(conteo << 32) | (0xffffffff - bin)` con `bin = izquierda * vocab +
+  derecha`, y el mejor par es el máximo entero de las claves. Conteo 0 significa "no hay par": se devuelve (0, 0, 0)
+  como `find_best_pair_sequential`.
+- **Alternativas:** reducir una estructura `(conteo, izquierda, derecha)` con `pair_beats` como operador en cada paso del
+  árbol y de los shuffles (3 valores por paso, el doble de registros); dos reducciones, una por el conteo máximo y otra
+  por el menor bin con ese conteo (dos pasadas sobre 4 MB).
+- **Por qué:** `bin` ordena los pares por `izquierda` y luego por `derecha` porque `derecha < vocab`, así que "menor
+  par" es "menor bin", y complementarlo hace que el menor bin dé la mayor clave. El máximo de enteros es asociativo y
+  conmutativo y no depende del orden en que terminan los bloques (es el argumento de D33, con un solo entero); también
+  evita comparar dos campos en cada paso de un shuffle de 64 bits.
+- **`atomicMax` de 64 bits:** CUDA lo trae; `cuda_compat.h` no (sólo `atomicMax` de `int` y `unsigned`), así que en la
+  emulación es un bucle de comparar e intercambiar con `__atomic_compare_exchange_n` (P41).
+- **Verificado con:** 12 tablas al azar con sólo cuatro valores distintos (casi todo empata) por versión, un empate entre
+  dos bins lejanos (decide el menor par), un conteo de 70000 (pasa de 16 bits) y una tabla en cero; cambiar
+  `0xffffffff - bin` por `bin` (prefiere el mayor) hace fallar 5 pruebas.
+
+### D73. Fusión paralela con corridas: el desplazamiento dentro de la corrida decide cada par (2026-12-17)
+- **Decisión:** la fusión secuencial de D11 toma pares de izquierda a derecha sin solaparse. En paralelo, la posición `i`
+  empieza un par si "izquierda derecha" aparece en `i` y no está ya usada:
+  - `izquierda != derecha`: nunca está usada (un par que empezó en `i - 1` pediría `entrada[i] == derecha != izquierda`),
+    así que se toman todas las apariciones;
+  - `izquierda == derecha`: dentro de una corrida de largo `m` que empieza en `s` se toman los desplazamientos 0, 2, 4, ...
+    es decir, `i` empieza un par si `(i - s)` es par y hay un siguiente token igual. `s` se obtiene con un escaneo de
+    máximo (inclusivo) sobre `i + 1` en las posiciones donde empieza una corrida (`entrada[i] == izquierda` y
+    `entrada[i-1] != izquierda`) y 0 en el resto: `s + 1 = escaneo[i]`.
+  La bandera de "se conserva" es `i == 0 || !empieza_par(i - 1)`; la posición de salida es el escaneo inclusivo de esa
+  bandera, menos 1 (`10_filter/04_flags_scan_scatter.cu`); un token que empieza un par se escribe como el token nuevo y la
+  segunda mitad no se escribe.
+- **Por qué:** es lo mismo que hace `merge_pair_parallel` de la CPU en sus bordes (D34), pero sin franjas: acá cada
+  posición conoce su desplazamiento a través del escaneo de máximo, así que no hay fase 0 secuencial ni arrastre. Es
+  **nuevo respecto del curso**: el filtro del curso (`10_filter`) decide por elemento sin mirar a los vecinos; aquí la
+  decisión de un elemento depende de la paridad de su posición en una corrida, que es lo que D11 pide para "aaaa" y
+  "aaaaa".
+- **Cuándo se lanza:** sólo si `izquierda == derecha` (las otras rondas se ahorran 3 a 5 lanzamientos y un pase por 16 MB).
+  En las 768 fusiones del corpus de la Biblia pasa en una.
+- **Alternativas:** que cada hilo cuente hacia atrás cuántos tokens iguales hay antes (costo cuadrático en una corrida
+  larga: "a" repetida 70000 veces, que los tests de la CPU ya usan); un escaneo segmentado con reinicio en cada corrida
+  (más código que el escaneo de máximo, que reutiliza el mismo kernel con otro operador).
+- **Verificado con:** todas las secuencias binarias de hasta 8 tokens y ternarias de hasta 5 (unidas con un separador, en
+  un solo lanzamiento), con los pares (0,1), (1,0), (0,0), (1,1), (2,0) y (2,2); corridas de todos los largos de 0 a 40 y
+  de largos que cruzan los tiles y los niveles del escaneo; corridas separadas por otro token. Mutaciones: invertir la paridad
+  (`== 0` por `== 1`) hace fallar 6 pruebas; usar `empieza_par(i)` en lugar de `i - 1` en la bandera de "se conserva" hace
+  fallar 10.
+
+### D74. Conteo optimizado: el histograma privado de cada bloque es una tabla hash en memoria compartida (2026-12-17)
+- **Decisión:** `count_pairs_shared_kernel`. Cada bloque cuenta 4096 posiciones consecutivas (16 por hebra en 256 hilos; las
+  hebras consecutivas toman posiciones consecutivas, así que las lecturas son coalescidas) en una tabla de 4096 ranuras
+  (clave de 32 bits = el bin, y su conteo) en memoria compartida con direccionamiento abierto y hasta 8 sondeos
+  (hash de Knuth: `bin * 2654435761 >> 20`). Al terminar, cada ranura ocupada suma su conteo a la tabla global con un solo
+  átomo. Un par que no encuentra ranura en 8 sondeos se cuenta directo en la tabla global, así el resultado no depende
+  de que la tabla se llene.
+- **Alternativas:** el histograma denso privado de `07_histogram/04_private_shared.cu` (la tabla global tiene
+  vocab^2 = 1 048 576 bins = 4 MB; la memoria compartida estática son 48 KB, 12 288 contadores: no entra); una tabla
+  global privada por bloque (4 MB por bloque: con 3800 bloques son 15 GB); dividir los bins en rangos y recorrer el
+  texto una vez por rango (85 pasadas); `06_most_recent_bin.cu` (acumular en un registro mientras el bin no cambia): en
+  texto casi nunca se repite el mismo par en posiciones vecinas.
+- **Por qué esta forma:** en un bloque de 4096 posiciones del texto hay pocos pares distintos (unos cientos al principio,
+  unos miles al final) comparados con 4096, así que casi todas las posiciones se cuentan con un átomo de memoria
+  compartida, y a la tabla global llega un átomo por par distinto y bloque, en vez de uno por posición.
+- **Parámetros medidos (E25):** 4096 posiciones y 4096 ranuras dan el menor tiempo de conteo (114,8 ms en 768 rondas); con
+  1024 posiciones sube a 119,0 (más bloques, más vaciados) y con 16384 a 149,6 (se llena la tabla y los pares caen al
+  global); con 2048 ranuras 119,9 y con 1024 ranuras 124,2. La tabla de 4096 ranuras ocupa 32 KB de los 48 KB.
+- **Verificado con:** textos al azar con alfabetos de 2, 40 y 300 tokens y largos que cruzan los bloques, un texto con 10 000
+  pares distintos en 20 000 tokens (la tabla se desborda y los pares usan el camino global) y una corrida de 5000 tokens
+  iguales (4999 pares solapados, D9). Quitar el camino de desborde (`atomicAdd` global) hace fallar el test del
+  desborde. compute-sanitizer racecheck: 0 peligros.
+
+### D75. Escaneo en tiles: un bloque escanea los totales, y el optimizado suma el desplazamiento del tile al leer (2026-12-17)
+- **Decisión:** el escaneo inclusivo de `n` valores usa tiles de `bloque x 4` elementos (1024 con 256 hilos): el paso 1 escanea
+  cada tile y escribe su total (cada hebra escanea sus 4 elementos contiguos en registros, `05_coarsened_scan.cu`, y el
+  bloque escanea los totales por hebra: Kogge-Stone en memoria compartida en Naive, `__shfl_up_sync` por warp en Optimized);
+  el paso 2 escanea los totales de todos los tiles con **un solo bloque** que los recorre por trozos arrastrando el
+  total acumulado; el paso 3 suma a cada tile el total de los anteriores. En Naive el paso 3 es un kernel
+  (`06_hierarchical_scan.cu`); en Optimized no se lanza: el kernel que lee el arreglo (`scatter_kernel`, y las banderas de
+  corrida) suma `escaneado[tile - 1]` cuando lee el elemento `i` (`MergeView::run_start_at`).
+- **Alternativas:** la recursión de `06_hierarchical_scan.cu` (escanear los totales con más tiles, y sus totales con más):
+  para 3,9 M elementos son 3,8 mil totales, y la recursión suma dos lanzamientos y dos pasadas por escaneo; un escaneo de una
+  pasada con "dominó" (`07_single_pass_domino.cu`, depende de que los bloques avancen en orden: la emulación de
+  `cuda_compat.h` los ejecuta uno a uno y no lo prueba bien).
+- **Por qué:** el entrenamiento hace 768 rondas y cada ronda de Naive lanza una docena de kernels: el tiempo de lanzamiento
+  (decenas de microsegundos en WSL) es parte importante de la ronda, y quitar lanzamientos y pasadas por 16 MB es
+  lo que más baja el tiempo de la fusión (E27). Un bloque basta para los totales porque son `n / 1024`: 3,8 mil para
+  el corpus entero, 4 trozos.
+- **Verificado con:** tamaños 0, 1, tile - 1, tile, tile + 1, varios tiles y más de tile^2 + tile (tres niveles) para suma y
+  máximo, Naive y Optimized, contra `std::inclusive_scan` y un máximo corrido.
+
+### D76. Tamaños en la GPU y en la emulación, y cómo se acota el test sin CUDA (2026-12-17)
+- **Decisión:** con CUDA, bloques de 256 hilos, 4 elementos por hebra en el escaneo (tile de 1024) y 256 bloques en la reducción del
+  mejor par. Sin CUDA, bloques de 32 hilos (un warp), 2 elementos por hebra (tile de 64) y 16 bloques: la emulación crea un
+  hilo del sistema por cada hilo CUDA en cada lanzamiento y cada barrera gira, y con 64 hilos una corrida de
+  `test_gpu_bpe` tardaba de 4 a 10 minutos con la máquina cargada. Con un warp y tiles chicos, 3 niveles del escaneo
+  aparecen con 4 mil elementos (en la GPU hacen falta más de un millón) y las secuencias cortas cruzan muchos bordes de tile.
+  Los caminos que necesitan varios warps (sumar los totales de los warps) corren en la compilación con CUDA y bajo
+  compute-sanitizer.
+- **Tamaños de las pruebas sin CUDA:** menos fusiones y un prefijo de 1500 bytes del corpus (`TINYLLM_BPE_MERGES`,
+  `TINYLLM_BPE_CORPUS_BYTES`; con CUDA el corpus entero y 768), secuencias exhaustivas de hasta 7 tokens (8 con CUDA), y
+  el corpus entero con 256, 512 y 768 fusiones sólo con CUDA (`TINYLLM_BPE_FULL=1` lo fuerza sin CUDA: tarda horas). Las
+  secuencias cortas se unen con un token separador para que un lanzamiento revise miles de ellas.
+- **Medido:** sin CUDA la prueba tarda 23 s con la máquina cargada (carga 50 en 16 hilos); con CUDA, 50 s casi todo en la CPU de
+  referencia (6 entrenamientos del corpus entero).
+
+### D77. `--device cpu|gpu --impl naive|optimized` en `train_tokenizer` y `bench_tokenizer` (2026-12-17)
+- **Decisión:** las mismas reglas que `generate` (D59): `--device gpu` pide una compilación con `-DUSE_CUDA=ON` (sin ella
+  los kernels corren como emulación en CPU y los tiempos no significan nada), `--threads` es sólo para la CPU y `--impl` sólo
+  para la GPU (combinarlos es un error de uso, código 2). `--impl` por defecto es `optimized`. `train_tokenizer` imprime los
+  tiempos por fase de la GPU (subida, conteo, mejor par, fusión, bajada) y verifica que `encodeGpu` reproduce la secuencia
+  del entrenamiento y que decodificar devuelve el corpus, como con la CPU. `bench_tokenizer` escribe el modo `gpu-naive` o
+  `gpu-opt` (de punta a punta, con las copias y las lecturas por ronda, como las filas de la CPU) y `gpu-naive-kernel` o
+  `gpu-opt-kernel` (sólo el tiempo dentro de los kernels, medido con eventos de CUDA), con la columna `threads` en 1.
+  `bench_tokenizer.cpp` conserva sus finales de línea CRLF.
+- **Por qué dos filas:** el enunciado pide el tiempo del kernel y el de punta a punta; en la GPU del equipo la diferencia
+  entre los dos es de la mitad del tiempo (E30), y verla separada dice qué optimizar.
+
+### D78. La referencia de Hugging Face `tokenizers`: dos modos, porque son dos trabajos distintos (2026-12-17)
+- **Decisión:** `reference/bench_hf_tokenizer.py` escribe el mismo formato de CSV que `bench_tokenizer`. Modo
+  `hf-bytelevel-regex`: lo que se usa normalmente (`ByteLevel` con su expresión regular: las fusiones no cruzan palabras),
+  entrenamiento con 256, 512 y 768 fusiones y codificación del corpus entero. Modo `hf-ourmerges-noregex`: se cargan
+  **nuestras** fusiones (`data/tokenizer/merges.txt`, con la tabla byte a carácter de GPT-2) sin la expresión regular, que es
+  el mismo trabajo que hace nuestro tokenizador (el texto es una sola secuencia y las fusiones cruzan espacios); la
+  biblioteca codifica el corpus entero así en 1,7 s con la máquina quieta (sin la expresión regular no hay caché de palabras)
+  y `--noregex-bytes N` permite codificar sólo un prefijo.
+- **Resultado de la comparación de ids:** el script compara los ids de la biblioteca (con nuestras fusiones) con nuestros
+  `train.bin` y `val.bin` unidos: son **idénticos** en los 1,28 millones de tokens del corpus. La biblioteca aplica las fusiones por
+  rango y la nuestra una pasada completa por fusión (D11), así que en general podrían diferir en corridas como "aaaa"; en
+  la Biblia no lo hacen. Es una confirmación externa de que la secuencia de tokens es la correcta.
+
 ## Problemas
 
 ### P1. CMake no compila un `.cu` como C++ aunque se le fuerce el lenguaje (2026-12-14)
@@ -1354,6 +1527,44 @@ en el momento en que ocurre.
 - **Solución:** bloque elemental de 32 hebras en la emulación, el greedy de 50 tokens con 1 capa y sólo la corrida libre, 5 pasos de
   decode en vez de 10, y los modelos de 300 posiciones, el entrenado y el greedy forzado sólo en una GPU real (`REAL_GPU`).
   `TINYLLM_GPU_TEST_SMALL=1` acorta también las pruebas en GPU para `compute-sanitizer` (20 a 100 veces más lento).
+
+### P40. La prueba del tokenizador sin CUDA tardaba de 4 a 10 minutos y dejaba las 16 hebras de la máquina girando (2026-12-17)
+- **Síntoma:** `test_gpu_bpe` sin CUDA: 132 s la primera vez, luego 605 s y 267 s con la máquina cargada (carga de 60 a 110
+  en 16 hilos); `ps` mostraba el programa con 1650 % de CPU y `sys` de 26 minutos: casi todo era crear hilos y girar en las
+  barreras.
+- **Causa:** la emulación de `cuda_compat.h` crea un hilo del sistema por cada hilo CUDA en cada lanzamiento y cada barrera
+  gira con `yield`; la primera versión de la prueba lanzaba una fusión por secuencia corta (más de 20 000 fusiones de 8 a
+  12 lanzamientos con bloques de 64 hilos).
+- **Solución:** (1) las secuencias cortas se unen con un token separador y se revisan en un solo lanzamiento (unas pocas
+  fusiones comprueban todas las secuencias binarias de hasta 7 tokens y ternarias de hasta 4, con todas las alineaciones
+  respecto de los tiles); (2) sin CUDA el bloque es de 32 hilos y el tile de 64 elementos, así que tres niveles del escaneo
+  aparecen con 4 mil elementos (D76); (3) menos fusiones y un prefijo de 1500 bytes del corpus, con variables de entorno para
+  subirlos. Resultado: 23 s con la máquina cargada.
+- **Cómo evitarlo:** contar los lanzamientos antes de escribir una prueba para la emulación (cada uno crea tantos hilos del sistema como hilos CUDA
+  tiene el bloque, y con la máquina cargada eso son decenas de milisegundos) y juntar casos pequeños en un lanzamiento. Además, un proceso de prueba lanzado en
+  segundo plano con un `| tail` no muestra nada hasta terminar: se lanzó dos veces el mismo y hubo que matarlos con
+  `kill -9` (el aviso normal no los detuvo). Mirar `ps` antes de volver a lanzar.
+
+### P41. `cuda_compat.h` no trae `atomicMax` de 64 bits y los kernels compartían memoria entre bloques sin reiniciarla (2026-12-17)
+- **Síntoma:** al compilar sin CUDA el kernel del mejor par daba "no matching function for call to atomicMax(unsigned long long*,
+  unsigned long long)"; con CUDA compila.
+- **Causa:** la emulación sólo define `atomicMax` para `int` y `unsigned`. Además `__shared__` es `static` en la emulación y los
+  bloques se ejecutan uno tras otro con el mismo almacenamiento, así que un kernel que lea memoria compartida antes de
+  escribirla ve el valor del bloque anterior (en la GPU vería basura).
+- **Solución:** `atomic_max_key` usa `atomicMax` con CUDA y un bucle de comparar e intercambiar con `__atomic_compare_exchange_n`
+  sin CUDA; todos los kernels de este módulo inicializan su memoria compartida (la tabla hash la llena de `EMPTY_SLOT` y la
+  pone en cero antes de la primera barrera). `cuda_compat.h` no se tocó.
+- **Cómo evitarlo:** inicializar siempre la memoria compartida dentro del kernel, y probar con `compute-sanitizer
+  --tool initcheck`.
+
+### P42. Dos pasos de `wsl.exe` que parecían fallar sin causa: el `$` se expande afuera y `/tmp` no es el mismo (2026-12-17)
+- **Síntoma:** `wsl -- bash -c 'for p in $(pgrep ...); do kill $p; done'` daba "syntax error near unexpected token" y el
+  programa seguía vivo; un archivo CSV escrito en `/tmp` "desaparecía"; `--impl $impl` llegaba vacío al programa.
+- **Causa:** el intérprete de Windows expande `$(...)` y `$variable` antes de pasar el comando a `wsl`; y la `/tmp` de Git Bash y
+  la `/tmp` de WSL son carpetas distintas.
+- **Solución:** los comandos con variables van en un archivo `.sh` (con prefijo del trabajo) que se ejecuta con
+  `wsl -- bash <archivo>`, y las salidas que hay que conservar se escriben en una carpeta del proyecto o de trabajo, no en `/tmp`.
+- **Cómo evitarlo:** no poner `$` en la línea de comandos de `wsl`.
 
 ## Experimentos realizados
 
@@ -1758,6 +1969,115 @@ en el momento en que ocurre.
   bajar los logits de 1 fila 40 a 60 µs, contra 0,5 ms de kernels.
 - **Lectura:** los pesos se copian una vez al arrancar (0,2 s a 2 s), y las copias por paso son menos del 15 % de un paso del modelo
   chico y menos del 1 % del grande. Memoria fijada y flujos para solaparlas con los kernels quedan pendientes.
+
+### E25. Conteo de pares: ingenuo contra optimizado y tamaño de la tabla hash privada (2026-12-17, preliminar)
+- **Pregunta:** ¿cuánto baja el histograma privado en memoria compartida (D74) el tiempo del conteo, y qué tamaños de bloque y de
+  tabla conviene?
+- **Hipótesis:** con 1M de bins no se puede privatizar un histograma denso, pero una tabla hash de 4096 ranuras por bloque de
+  4096 posiciones evita casi todos los átomos globales; esperaba al menos 2 veces menos tiempo que un átomo global por posición.
+- **Qué se midió:** `train_tokenizer --device gpu` con 768 fusiones sobre el corpus entero; el tiempo de la fase "conteo"
+  (poner en cero la tabla de 4 MB y contar, sumado en las 768 rondas, con eventos de CUDA). Mediana de 5 corridas por variante
+  (7 en la comparación final), con la máquina con carga de 30 a 80 por los otros trabajos (preliminar).
+- **Resultado (ms en 768 rondas):**
+
+  | Variante | Conteo |
+  |---|---|
+  | ingenuo (un átomo global por posición) | 116,2 |
+  | optimizado, 4096 posiciones y 4096 ranuras (el elegido) | 98,4 |
+  | 1024 posiciones por bloque, 4096 ranuras | 119,0 |
+  | 16384 posiciones por bloque, 4096 ranuras | 149,6 |
+  | 4096 posiciones, 2048 ranuras | 119,9 |
+  | 4096 posiciones, 1024 ranuras | 124,2 |
+
+  (las cinco variantes del optimizado se midieron en una serie, con otra carga que la comparación final de las dos primeras filas: la
+  mediana del elegido en esa serie fue 114,8.)
+- **Conclusión:** la hipótesis **no** se cumple: el optimizado es sólo 1,18 veces más rápido que el ingenuo (98,4 contra 116,2 ms).
+  Cada ronda tarda unos 0,13 ms contando entre 1,3 y 3,9 millones de posiciones. La explicación probable (no se perfiló) es que la tabla
+  de 4 MB recién puesta en cero queda en la caché L2 de la GPU, donde los átomos sobre la misma dirección ya son baratos; la tabla hash ahorra átomos pero agrega
+  trabajo (sondeos, dos pasadas por la tabla del bloque, vaciado) y ocupa 32 KB de memoria compartida por bloque (menos bloques
+  por SM). Con 16384 posiciones por bloque la tabla se llena (más pares distintos que ranuras) y los pares caen al camino
+  global: es la peor variante. Quedó en 4096 y 4096, que gana en la serie, pero la diferencia con otras variantes está dentro del
+  ruido de la carga. Pendiente: perfilar con `ncu` para ver si el límite son los átomos compartidos o la lectura de tokens.
+
+### E26. Mejor par: árbol y dos lanzamientos contra shuffles y un `atomicMax` por bloque (2026-12-17, preliminar)
+- **Qué se midió:** igual que E25, fase "mejor par" (reducción de 1 048 576 claves, sumada en 768 rondas); mediana de 7.
+- **Resultado:** ingenuo 10,0 ms; optimizado 8,4 ms (13 y 11 microsegundos por ronda).
+- **Conclusión:** casi no hay diferencia: la reducción lee 4 MB que acaban de escribirse (están en la L2) y los dos tardan lo
+  que tarda un lanzamiento más una lectura; la diferencia de 2 microsegundos por ronda es del orden de un lanzamiento (el ingenuo lanza dos kernels y el optimizado uno). Los 256 bloques
+  hacen que ambos usen toda la GPU. La reducción no es donde está el tiempo del tokenizador (8 a 10 ms de 150 a 220).
+
+### E27. Fusión: marcar, escanear y dispersar, ingenuo contra optimizado (2026-12-17, preliminar)
+- **Qué se midió:** igual que E25, fase "fusión" (todos los kernels de la fusión, sumada en 768 rondas); mediana de 7.
+- **Resultado:** ingenuo 97,3 ms (127 microsegundos por ronda); optimizado 59,6 ms (78 microsegundos): 1,63 veces menos.
+  Con la primera versión (escaneo recursivo de 5 lanzamientos y el kernel de suma de desplazamientos también en el optimizado) una sola
+  corrida con la máquina cargada dio 186 ms (ingenuo) y 100 ms (optimizado); no es comparable, pero la dirección es la que D75 espera.
+- **Conclusión:** la fusión optimizada gana por tres cosas: no escribe ni lee el arreglo de banderas, el escaneo de
+  tiles con shuffles no usa memoria compartida ni barreras, y no lanza el kernel que suma los desplazamientos (los suma el kernel
+  de dispersión al leer). En la CPU la fusión tarda unos 0,8 ms por ronda al principio (D34); en la GPU 0,08 ms.
+
+### E28. Entrenamiento del tokenizador con 256, 512 y 768 fusiones: CPU-seq, CPU-mt, GPU y Hugging Face (2026-12-17, preliminar)
+- **Qué se midió:** `bench_tokenizer` (corpus entero, 3,9 MB) con `--device gpu --impl naive|optimized` (7 corridas, 3 de
+  calentamiento; de punta a punta, con las copias, y sólo kernels) y `reference/bench_hf_tokenizer.py` (3 corridas). Las
+  filas de la GPU se tomaron con carga de 7 a 13 (la máquina casi libre). Las de la CPU se tomaron con carga de 16 a 60
+  y varían hasta 3 veces entre corridas (CPU-seq con 768 fusiones: de 6,3 a 23 s); para la CPU se citan también los valores de E6
+  (carga de 3 a 5): CPU-seq 3,2 s y CPU-mt con 4 hilos 1,66 s con 768 fusiones.
+- **Resultado (ms; 256 / 512 / 768 fusiones):**
+
+  | Modo | 256 | 512 | 768 |
+  |---|---|---|---|
+  | GPU optimizado, de punta a punta | 84 | 163 | 214 |
+  | GPU optimizado, sólo kernels | 58 | 113 | 153 |
+  | GPU ingenuo, de punta a punta | 120 | 201 | 287 |
+  | GPU ingenuo, sólo kernels | 91 | 147 | 218 |
+  | CPU-mt 4 hilos (carga 16) | 383 | 822 | 1867 |
+  | CPU-mt 16 hilos (carga 35) | 493 | 980 | 1965 |
+  | CPU-seq (carga 16; en 768, E6) | 748 | no medido en calma | 3200 |
+  | Hugging Face, ByteLevel con regex (carga 23) | 1134 | 1239 | 1422 |
+
+- **Lectura:** con 768 fusiones la GPU optimizada tarda 214 ms de punta a punta: unas 15 veces menos que CPU-seq (3,2 s), 7,8 veces
+  menos que CPU-mt con 4 hilos y 6,6 veces menos que la biblioteca de Hugging Face (que hace otro trabajo: fusiones
+  que no cruzan palabras). Los tiempos de la GPU crecen con las fusiones porque la tabla de conteos crece (vocab^2) y la
+  secuencia tarda en acortarse. E30 estima que una cuarta parte del tiempo de punta a punta es costo fijo de 768 rondas, no trabajo.
+- **Qué falta:** repetir todo con la máquina quieta (final) y con `--runs` de 10; las filas de CPU de esta serie no son
+  confiables.
+
+### E29. Codificación del corpus entero: tokens por segundo en CPU, GPU y Hugging Face (2026-12-17, preliminar)
+- **Qué se midió:** las 768 fusiones de `data/tokenizer/merges.txt` aplicadas al corpus de 3,9 MB; mediana de 7 corridas en la GPU
+  (de punta a punta: subida de los bytes, 768 pasadas con una lectura del largo por pasada, y bajada de los tokens), 5 en CPU.
+- **Resultado:**
+
+  | Modo | ms | MB/s | tokens/s |
+  |---|---|---|---|
+  | GPU optimizado, de punta a punta | 80 | 49 | 16,1 M |
+  | GPU optimizado, sólo kernels | 50 | 78 | 25,6 M |
+  | GPU ingenuo, de punta a punta | 134 | 29 | 9,5 M |
+  | GPU ingenuo, sólo kernels | 96 | 41 | 13,3 M |
+  | CPU-mt 8 hilos (E6, carga 3 a 5) | 373 | 10,6 | 3,4 M |
+  | CPU-seq (E6) | 630 | 6,2 | 2,0 M |
+  | Hugging Face, `ByteLevel` con regex | 1472 | 2,7 | 0,9 M |
+  | Hugging Face con nuestras fusiones y sin regex | 1686 | 2,3 | 0,76 M |
+
+  (tokens/s = 1,28 millones de tokens entre el tiempo; las filas de la CPU tomadas en una serie con carga de 16 a 60 dieron 437 a
+  5151 ms según la carga: no se usan.)
+- **Lectura:** la GPU optimizada codifica unas 8 veces más rápido que CPU-seq, 4,6 veces más que CPU-mt con 8 hilos y entre 18 y
+  21 veces más que la biblioteca de Hugging Face. La comparación sin regex es la del mismo trabajo (una sola secuencia, las fusiones
+  cruzan espacios) y además da los mismos ids que el nuestro (D78).
+- **Qué falta:** el tiempo de la GPU incluye 768 lecturas del largo (una espera del procesador por pasada, E30); con el largo en
+  el dispositivo y lanzamientos de tamaño fijo se podría quitar.
+
+### E30. ¿Cuánto del tiempo de la GPU es costo fijo de lanzar y esperar? (2026-12-17, preliminar)
+- **Pregunta:** el entrenamiento optimizado tarda 214 ms de punta a punta y 153 ms dentro de los kernels, y la codificación 80 y 50.
+  ¿Dónde están los 61 y los 30 ms?
+- **Qué se midió:** las diferencias entre las filas de punta a punta y de sólo kernels (E28 y E29), y el número de lanzamientos por
+  ronda leído del código.
+- **Resultado:** el entrenamiento hace 768 rondas con, en el caso común del optimizado, 5 kernels cada una (conteo, reducción, 2 del escaneo de
+  las banderas, dispersión), 2 puestas en cero y dos esperas del procesador (el mejor par y el largo nuevo): 61 ms son
+  80 microsegundos por ronda, que es el orden de 7 lanzamientos de pocos microsegundos más dos esperas (no se midió cada uno por separado). La subida del texto y la
+  bajada de los tokens son 4 y 1 ms. En la codificación son 768 pasadas con 3 kernels y una espera: 30 ms = 39 microsegundos por
+  pasada.
+- **Conclusión:** una cuarta parte del tiempo de la GPU es costo fijo por ronda, no trabajo; D75 ya quitó dos lanzamientos por escaneo y
+  uno por fusión. Lo que queda por hacer, y no se hizo, es dejar el largo y la regla en el dispositivo para lanzar las 768 rondas
+  sin esperar (D70, alternativa a), o capturar la ronda en un grafo de CUDA; para el corpus de la Biblia ganaría a lo sumo unos 60 ms de 214.
 
 ## Pendientes de diseño
 

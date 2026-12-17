@@ -1,8 +1,12 @@
-// Trains the byte-level BPE tokenizer on a text file (sequential CPU reference, or multithreaded with --threads:
-// the merges and tokens are identical), saves it, encodes the whole corpus and writes the train/validation token
-// files.
+// Trains the byte-level BPE tokenizer on a text file (sequential CPU reference, multithreaded with --threads, or on the
+// GPU with --device gpu: the merges and tokens are identical), saves it, encodes the whole corpus and writes the
+// train/validation token files.
 //
 //   train_tokenizer [--corpus data/corpus.txt] [--merges 768] [--out-dir data] [--threads 1]
+//                   [--device cpu|gpu] [--impl naive|optimized]
+//
+// --device gpu (a build with -DUSE_CUDA=ON) trains and encodes with the CUDA kernels of src/tokenizer/gpu_bpe.cu, the
+// naive or the optimized version (--impl, default optimized); --threads is for the CPU only.
 //
 // Writes <out-dir>/tokenizer/merges.txt, <out-dir>/tokenizer/vocab.txt,
 // <out-dir>/train.bin and <out-dir>/val.bin.
@@ -22,6 +26,7 @@
 
 #include "cli_numbers.h"
 #include "tokenizer/bpe_tokenizer.h"
+#include "tokenizer/gpu_bpe.h"
 
 namespace {
 
@@ -31,6 +36,11 @@ struct Options {
   std::string outputDirectory = "data";
   // 1 = sequential functions without a pool (CPU-seq); N > 1 = pool of N workers (CPU-mt).
   unsigned int threads = 1;
+  bool threadsGiven = false;
+  // cpu: the sequential or pool functions; gpu: the kernels of gpu_bpe.cu (naive or optimized).
+  std::string device = "cpu";
+  std::string impl = "optimized";
+  bool implGiven = false;
 };
 
 // Fraction of the tokens kept for validation: the last 10 %.
@@ -44,7 +54,9 @@ constexpr size_t MIN_CORPUS_BYTES = 2;
 constexpr long MAX_THREADS = 256;
 
 [[noreturn]] void printUsageAndExit() {
-  std::fprintf(stderr, "usage: train_tokenizer [--corpus PATH] [--merges COUNT] [--out-dir DIR] [--threads N]\n");
+  std::fprintf(stderr,
+               "usage: train_tokenizer [--corpus PATH] [--merges COUNT] [--out-dir DIR] [--threads N]\n"
+               "                       [--device cpu|gpu] [--impl naive|optimized]\n");
   std::exit(2);
 }
 
@@ -64,6 +76,18 @@ Options parseOptions(int argumentCount, char** arguments) {
       options.outputDirectory = value;
     } else if (name == "--threads") {
       options.threads = static_cast<unsigned int>(cli::parseInteger(name, value, 1, MAX_THREADS));
+      options.threadsGiven = true;
+    } else if (name == "--device") {
+      if (value != "cpu" && value != "gpu") {
+        throw cli::UsageError("--device must be cpu or gpu, not '" + value + "'");
+      }
+      options.device = value;
+    } else if (name == "--impl") {
+      if (value != "naive" && value != "optimized") {
+        throw cli::UsageError("--impl must be naive or optimized, not '" + value + "'");
+      }
+      options.impl = value;
+      options.implGiven = true;
     } else {
       printUsageAndExit();
     }
@@ -102,17 +126,43 @@ int run(const Options& options) {
     return 1;
   }
 
+  const bool onGpu = options.device == "gpu";
+  if (onGpu && options.threadsGiven) {
+    throw cli::UsageError("--threads is for the CPU; it cannot be combined with --device gpu");
+  }
+  if (!onGpu && options.implGiven) {
+    throw cli::UsageError("--impl selects the GPU kernels; it needs --device gpu");
+  }
+#ifndef USE_CUDA
+  if (onGpu) {
+    throw cli::UsageError("--device gpu needs a build with -DUSE_CUDA=ON");
+  }
+#endif
+  const tinyllm::GpuImpl gpuImpl = options.impl == "naive" ? tinyllm::GpuImpl::Naive : tinyllm::GpuImpl::Optimized;
+
   std::unique_ptr<tinyllm::ThreadPool> pool;
   if (options.threads > 1) {
     pool = std::make_unique<tinyllm::ThreadPool>(options.threads);
   }
-  std::printf("threads: %u%s\n", options.threads, options.threads == 1 ? " (sequential)" : "");
+  if (onGpu) {
+    std::printf("device: gpu (%s kernels)\n", options.impl.c_str());
+  } else {
+    std::printf("threads: %u%s\n", options.threads, options.threads == 1 ? " (sequential)" : "");
+  }
 
   const auto trainingStart = std::chrono::steady_clock::now();
-  const tinyllm::TrainingResult training = tinyllm::trainBpe(corpus, options.mergeCount, pool.get());
+  tinyllm::GpuBpeTimes trainingPhases;
+  const tinyllm::TrainingResult training =
+      onGpu ? tinyllm::trainBpeGpu(gpuImpl, corpus, options.mergeCount, &trainingPhases)
+            : tinyllm::trainBpe(corpus, options.mergeCount, pool.get());
   const auto trainingMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - trainingStart).count();
   std::printf("merges learned: %zu of %u requested\n", training.merges.size(), options.mergeCount);
   std::printf("training time: %lld ms\n", static_cast<long long>(trainingMs));
+  if (onGpu) {
+    std::printf("  gpu phases: upload %.1f ms, count %.1f ms, best pair %.1f ms, merge %.1f ms, download %.1f ms\n",
+                trainingPhases.uploadMs, trainingPhases.countMs, trainingPhases.bestMs, trainingPhases.mergeMs,
+                trainingPhases.downloadMs);
+  }
 
   const tinyllm::BpeTokenizer tokenizer(training.merges);
 
@@ -120,7 +170,8 @@ int run(const Options& options) {
   // is written, so a failure leaves no partial output: the encoding must be the sequence training
   // ended with, and decoding it must give back every byte of the corpus.
   const auto encodingStart = std::chrono::steady_clock::now();
-  const std::vector<tinyllm::TokenId> tokens = tokenizer.encode(corpus, pool.get());
+  const std::vector<tinyllm::TokenId> tokens =
+      onGpu ? tinyllm::encodeGpu(gpuImpl, tokenizer.merges(), corpus) : tokenizer.encode(corpus, pool.get());
   const auto encodingMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - encodingStart).count();
   if (tokens != training.finalTokens) {
     std::fprintf(stderr, "error: encoding the corpus does not reproduce the training sequence\n");
