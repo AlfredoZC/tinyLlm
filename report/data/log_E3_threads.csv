@@ -1,0 +1,26 @@
+# Transcribed from docs/decisiones.md, E3 (preliminary). Median ms. Trained model rows are the run with the minimum strip size (D28); 1024x12 rows the second run after P20.
+case,threads,ms
+entrenado: prefill 256,1,475
+entrenado: prefill 256,2,232
+entrenado: prefill 256,4,136
+entrenado: prefill 256,6,118
+entrenado: prefill 256,8,109
+entrenado: prefill 256,12,90.0
+entrenado: prefill 256,16,89.0
+entrenado: decode contexto 32,1,2.08
+entrenado: decode contexto 32,2,1.79
+entrenado: decode contexto 32,4,2.18
+entrenado: decode contexto 32,6,2.28
+entrenado: decode contexto 32,8,2.52
+entrenado: decode contexto 32,12,4.56
+entrenado: decode contexto 32,16,2.12
+1024x12: prefill 512,1,30903
+1024x12: prefill 512,2,15582
+1024x12: prefill 512,4,8262
+1024x12: prefill 512,8,4814
+1024x12: prefill 512,16,3709
+1024x12: decode contexto 512,1,64.3
+1024x12: decode contexto 512,2,35.1
+1024x12: decode contexto 512,4,20.5
+1024x12: decode contexto 512,8,20.3
+1024x12: decode contexto 512,16,17.2

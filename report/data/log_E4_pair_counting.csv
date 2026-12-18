@@ -1,0 +1,19 @@
+# Transcribed from docs/decisiones.md, E4. Median ms of one round (zero, count, best pair), text after 0 merges (3.94 M tokens). Sequential: 4.81 ms.
+design,threads,ms
+atómicos,2,26.0
+atómicos,4,23.8
+atómicos,8,18.8
+atómicos,16,17.5
+privadas: suma en 1 hilo,2,4.12
+privadas: suma en 1 hilo,4,3.85
+privadas: suma en 1 hilo,8,5.48
+privadas: suma en 1 hilo,16,7.30
+privadas: suma por rangos,2,3.15
+privadas: suma por rangos,4,2.12
+privadas: suma por rangos,8,2.93
+privadas: suma por rangos,16,3.79
+privadas: suma y mejor par juntos,2,3.17
+privadas: suma y mejor par juntos,4,1.92
+privadas: suma y mejor par juntos,8,2.33
+privadas: suma y mejor par juntos,16,3.43
+secuencial,1,4.81

@@ -1,0 +1,11 @@
+# Transcribed from docs/decisiones.md, E36 (preliminary, saturated machine). Trained model, max batch 16, 32 tokens per request.
+backend,clients,tokens_s,p50_ms,p95_ms,mean_batch
+CPU-seq,1,67.4,490,640,1.0
+CPU-seq,4,62.4,2048,2179,3.9
+CPU-seq,16,64.3,7952,8559,15.5
+CPU-mt 8 hilos entre peticiones,1,67.3,476,526,1.0
+CPU-mt 8 hilos entre peticiones,4,152.5,839,1143,3.9
+CPU-mt 8 hilos entre peticiones,16,335.8,1503,1622,15.5
+GPU,1,214.9,134,201,1.0
+GPU,4,790.0,157,167,4.0
+GPU,16,3287.8,152,159,15.5

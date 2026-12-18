@@ -1,0 +1,5 @@
+# Transcribed from docs/decisiones.md, E25 to E27 (preliminary). ms summed over 768 rounds, CUDA events.
+phase,naive_ms,optimized_ms
+conteo,116.2,98.4
+mejor par,10.0,8.4
+fusión,97.3,59.6

@@ -1,0 +1,10 @@
+# Transcribed from docs/decisiones.md, E29 (preliminary). Encoding the whole corpus with the 768 merges.
+impl,ms,mb_s,mtokens_s
+GPU-opt (punta a punta),80,49,16.1
+GPU-opt (sólo kernels),50,78,25.6
+GPU-naive (punta a punta),134,29,9.5
+GPU-naive (sólo kernels),96,41,13.3
+CPU-mt 8 hilos,373,10.6,3.4
+CPU-seq,630,6.2,2.0
+HF ByteLevel con regex,1472,2.7,0.9
+HF nuestras fusiones sin regex,1686,2.3,0.76

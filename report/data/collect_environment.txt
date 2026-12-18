@@ -1,0 +1,7 @@
+date: 2026-12-17T05:25:26-04:00
+cpu: 13th Gen Intel(R) Core(TM) i7-13620H
+logical cpus: 16
+os: Linux 6.6.87.2-microsoft-standard-WSL2
+compiler: c++ (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+build: build-rep, Release, USE_CUDA=OFF
+loadavg at the end: 4.67 7.30 21.07

@@ -1,0 +1,16 @@
+# Transcribed from docs/decisiones.md, E28 (preliminary). ms to train the given number of merges on the whole corpus. CPU-seq 512 was not measured at rest.
+impl,merges,ms
+GPU-opt (punta a punta),256,84
+GPU-opt (punta a punta),512,163
+GPU-opt (punta a punta),768,214
+GPU-naive (punta a punta),256,120
+GPU-naive (punta a punta),512,201
+GPU-naive (punta a punta),768,287
+CPU-mt 4 hilos,256,383
+CPU-mt 4 hilos,512,822
+CPU-mt 4 hilos,768,1867
+CPU-seq,256,748
+CPU-seq,768,3200
+Hugging Face (ByteLevel),256,1134
+Hugging Face (ByteLevel),512,1239
+Hugging Face (ByteLevel),768,1422

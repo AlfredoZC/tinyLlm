@@ -1,0 +1,10 @@
+# Transcribed from docs/decisiones.md, E13. Fused optimized kernel, vocabulary 1024, ms. k = 33, 40, 64 take the full sort.
+k,batch1_ms,batch64_ms,path
+1,0.0061,0.0102,selección
+8,0.0082,0.0174,selección
+16,0.0113,0.0246,selección
+24,0.0143,0.0317,selección
+32,0.0171,0.0389,selección
+33,0.0225,0.0521,orden
+40,0.0215,0.0510,orden
+64,0.0215,0.0512,orden

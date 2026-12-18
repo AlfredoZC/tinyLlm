@@ -1,0 +1,11 @@
+# Transcribed from docs/decisiones.md, E35 (preliminary, saturated machine). ns per update over all threads.
+variant,threads,ns
+atómico seq_cst,1,36.7
+atómico seq_cst,4,29.3
+atómico seq_cst,16,27.2
+atómico relaxed,1,27.1
+atómico relaxed,4,20.6
+atómico relaxed,16,32.0
+mutex,1,67.2
+mutex,4,39.4
+mutex,16,56.8
