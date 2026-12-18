@@ -25,6 +25,8 @@
 //            sequential in the CPU-mt engine by design, so for those CPU-mt is CPU-seq and they get no cpu-mt row.
 //            Before timing, every cpu-mt case is run once sequentially and once in parallel on the same inputs and
 //            the outputs must be bit-identical (cpu_ops_mt.h guarantees it); otherwise the program stops with an error.
+//            The GPU rows of every case are timed first and the CPU rows after all of them, so a long CPU case never
+//            leaves the GPU idle right before a GPU measurement (P77).
 //   linear   the Optimized linear with the warp-per-output kernel and with the tiled one for 1 to 8 rows (E16).
 //   prefill  time to first token of a prompt of L tokens on the model of --export (scenario S3 on scale_1024x12).
 //   decode   ms per token with the KV cache at context L (scenarios S1 and S2 add the sampling on the CPU and are
@@ -559,58 +561,67 @@ void benchKernels(const Options& options, Rows& rows) {
     pools.push_back(std::make_unique<tinyllm::ThreadPool>(static_cast<size_t>(threads)));
     maxThreads = std::max(maxThreads, static_cast<size_t>(threads));
   }
-  for (const std::string& op : tinyllm::gpu_op_names()) {
-    if (!options.ops.empty() && !contains(options.ops, op)) {
-      continue;
-    }
-    for (const tinyllm::GpuOpShape& shape : shapesOf(op)) {
-      const std::string text = shapeText(op, shape);
-      const std::string key = "kernel:" + text;
-      int runs = common.runs;
-      for (const tinyllm::bench::CaseRuns& entry : common.caseRuns) {
-        if (entry.key == key) {
-          runs = entry.runs;
+  // Two passes over the cases: every GPU row first, then every CPU row. Timing the CPU reference of a case leaves the
+  // GPU idle for up to seconds (the largest CPU-seq linear takes about one second a run), and the clocks it lowers in
+  // that time are not back within the warm-up runs of the next case: with GPU and CPU alternating case by case, the
+  // short kernels after a long CPU case ran 2 to 10 times slower (P77).
+  for (const bool gpuPass : {true, false}) {
+    for (const std::string& op : tinyllm::gpu_op_names()) {
+      if (!options.ops.empty() && !contains(options.ops, op)) {
+        continue;
+      }
+      for (const tinyllm::GpuOpShape& shape : shapesOf(op)) {
+        const std::string text = shapeText(op, shape);
+        const std::string key = "kernel:" + text;
+        int runs = common.runs;
+        for (const tinyllm::bench::CaseRuns& entry : common.caseRuns) {
+          if (entry.key == key) {
+            runs = entry.runs;
+          }
         }
-      }
-      if (common.probe) {
-        runs = 1;
-      }
-      for (const GpuImpl impl : implsOf(options)) {
-        const tinyllm::GpuOpTime time =
-            tinyllm::gpu_time_op(op, impl, shape, runs, common.probe ? 0 : common.warmup);
         if (common.probe) {
-          std::printf("PROBE %s %.3f\n", key.c_str(), time.e2e_median);
+          runs = 1;
+        }
+        for (const GpuImpl impl : gpuPass ? implsOf(options) : std::vector<GpuImpl>{}) {
+          const tinyllm::GpuOpTime time =
+              tinyllm::gpu_time_op(op, impl, shape, runs, common.probe ? 0 : common.warmup);
+          if (common.probe) {
+            std::printf("PROBE %s %.3f\n", key.c_str(), time.e2e_median);
+            continue;
+          }
+          Stats kernel;
+          kernel.median = time.kernel_median;
+          kernel.min = time.kernel_min;
+          kernel.max = time.kernel_max;
+          kernel.runs = time.runs;
+          Stats e2e;
+          e2e.median = time.e2e_median;
+          e2e.min = time.e2e_min;
+          e2e.max = time.e2e_max;
+          e2e.runs = time.runs;
+          rows.add("kernel", text, std::string("gpu-") + implTag(impl) + "-kernel", kernel, "ms");
+          rows.add("kernel", text, std::string("gpu-") + implTag(impl) + "-e2e", e2e, "ms");
+        }
+        if (gpuPass) {
           continue;
         }
-        Stats kernel;
-        kernel.median = time.kernel_median;
-        kernel.min = time.kernel_min;
-        kernel.max = time.kernel_max;
-        kernel.runs = time.runs;
-        Stats e2e;
-        e2e.median = time.e2e_median;
-        e2e.min = time.e2e_min;
-        e2e.max = time.e2e_max;
-        e2e.runs = time.runs;
-        rows.add("kernel", text, std::string("gpu-") + implTag(impl) + "-kernel", kernel, "ms");
-        rows.add("kernel", text, std::string("gpu-") + implTag(impl) + "-e2e", e2e, "ms");
-      }
-      if (options.cpu && !common.probe) {
-        const CpuCase cpuCase = buildCpuCase(op, shape);
-        // The slowest CPU cases (more than 5e8 multiply-adds) get 3 runs, like the slowest cases of bench_engine.
-        const int cpuRuns = cpuCase.work > 5e8 ? 3 : runs;
-        const Stats stats = tinyllm::bench::measure(cpuCase.run, 1, cpuRuns);
-        rows.add("kernel", text, "cpu-seq", stats, "ms");
-      }
-      if (!pools.empty() && !common.probe) {
-        const CpuMtCase mtCase = buildCpuMtCase(op, shape, maxThreads);
-        if (mtCase.exec) {
-          const int mtRuns = mtCase.work > 5e8 ? 3 : runs;  // same rule as cpu-seq
-          for (size_t i = 0; i < pools.size(); ++i) {
-            tinyllm::ThreadPool& pool = *pools[i];
-            requireSameOutput(mtCase, pool, text, options.cpuMt[i]);
-            const Stats stats = tinyllm::bench::measure([&] { mtCase.exec(true, pool); }, 1, mtRuns);
-            rows.add("kernel", text, "cpu-mt-" + std::to_string(options.cpuMt[i]), stats, "ms", options.cpuMt[i]);
+        if (options.cpu && !common.probe) {
+          const CpuCase cpuCase = buildCpuCase(op, shape);
+          // The slowest CPU cases (more than 5e8 multiply-adds) get 3 runs, like the slowest cases of bench_engine.
+          const int cpuRuns = cpuCase.work > 5e8 ? 3 : runs;
+          const Stats stats = tinyllm::bench::measure(cpuCase.run, 1, cpuRuns);
+          rows.add("kernel", text, "cpu-seq", stats, "ms");
+        }
+        if (!pools.empty() && !common.probe) {
+          const CpuMtCase mtCase = buildCpuMtCase(op, shape, maxThreads);
+          if (mtCase.exec) {
+            const int mtRuns = mtCase.work > 5e8 ? 3 : runs;  // same rule as cpu-seq
+            for (size_t i = 0; i < pools.size(); ++i) {
+              tinyllm::ThreadPool& pool = *pools[i];
+              requireSameOutput(mtCase, pool, text, options.cpuMt[i]);
+              const Stats stats = tinyllm::bench::measure([&] { mtCase.exec(true, pool); }, 1, mtRuns);
+              rows.add("kernel", text, "cpu-mt-" + std::to_string(options.cpuMt[i]), stats, "ms", options.cpuMt[i]);
+            }
           }
         }
       }

@@ -1201,7 +1201,8 @@ en el momento en que ocurre.
     medio: P29), `gpu-<impl>-e2e` (copiar todas las entradas al dispositivo, ejecutar y copiar el resultado, `steady_clock`)
     y `cpu-seq` con las funciones de `cpu_ops.h` en las mismas formas. Los casos de CPU de más de 5e8 multiplicaciones-sumas
     usan 3 corridas. Las formas van desde una fila hasta las del modelo de 1024 (hasta 2048 filas, hasta 64 solicitudes por
-    lote, contexto 32 a 2048, ventana 0 y 128).
+    lote, contexto 32 a 2048, ventana 0 y 128). Desde P77 (2026-12-18) se miden primero las filas de la GPU de todos los casos y después
+    las de la CPU: intercaladas caso por caso, la GPU bajaba sus relojes durante las referencias largas de CPU.
   - `prefill`, `decode`, `nokv`: como `bench_engine`, con filas extra: `-kernels` (eventos de CUDA dentro del paso),
     `-upload` y `-download` (las copias de tokens y logits).
   - `batch`: pasos de B = 1, 4, 16, 64 solicitudes, filas de ms por paso, tokens por segundo (cociente con mínimo y máximo
@@ -1553,6 +1554,8 @@ en el momento en que ocurre.
   el servidor con CPU de 8 hilos entre peticiones y los dos demos de 60 s (`results/ours/server/`), las fases del tokenizador de la GPU (`phases_*.log`), `bench_pair_counting`
   (`results/ours/cpu_mt/pair_counting.log`), el top-k, el greedy de vocabularios grandes y el barrido de E10 (`results/ours/gpu_sampling/extra_topk_greedy.log`, `e10_sweep.log`) y `compute-sanitizer`
   (`results/profiles/compute_sanitizer.log`). Las filas que son de un CSV están agregadas a los `all.csv` de su carpeta.
+- **Después de la sesión:** las 580 filas de la GPU de `results/ours/gpu_engine/kernels.csv` se volvieron a medir el 2026-12-18 con el benchmark corregido y
+  el mismo comando de `bench_ours.sh`, porque la sesión las había medido intercaladas con las referencias de CPU (P77); las filas CPU-seq son las de la sesión.
 
 ### D131. Cómo se arma el marcador S1 a S7 y qué se compara con qué (2026-12-17)
 - **Decisión:** `scripts/make_scoreboard.py` lee los CSV de la sesión y escribe `results/scoreboard.csv`: una fila por caso, con "nuestro
@@ -2093,6 +2096,37 @@ en el momento en que ocurre.
 - **Solución:** una línea en `report/build.py`: se saltan `training`, `profiles` y `scoreboard.csv`. Con eso el cargador lee 2666 filas de la sesión final sin errores (comprobación con las mismas reglas del cargador, sin generar el informe).
 - **Cómo evitarlo:** un CSV de otro formato va a una carpeta que el cargador ya excluye, o el cargador filtra por nombre desde el principio.
 
+### P77. Las filas de la GPU de la tabla de kernels salían lentas detrás de un caso largo de CPU (2026-12-18)
+- **Síntoma:** en el `kernels.csv` de la sesión final, el mismo `gpu_linear` optimizado con la misma forma (128 filas, 256 → 1024) tardaba
+  0,11 ms en la fila `linear` y 1,07 ms en la fila `unembed`; una corrida de control de `--ops linear,unembed` daba el bloque del unembed unas
+  5 veces más rápido que la tabla.
+- **Causa:** `benchKernels` medía, caso por caso, las filas de la GPU y después la referencia CPU-seq del mismo caso. La referencia de los
+  casos grandes tarda segundos (un linear 1024 → 4096 de 512 filas, unos 0,8 s por corrida); mientras tanto la GPU queda ociosa y baja sus
+  relojes, y las 3 corridas de calentamiento del caso siguiente (microsegundos) no alcanzan para subirlos. `nvidia-smi -lms 200` durante una
+  corrida con `--cpu 1` registró el reloj de SM bajando hasta 210 MHz (16 de 79 muestras por debajo de 1000 MHz), contra 2595 MHz a plena
+  marcha; con `--cpu 0`, ninguna. Las filas de la GPU que seguían a un caso largo de CPU salían de 2 a 10 veces más lentas. Se reproduce a
+  voluntad (`results/ours/gpu_engine/p77_check.log`, `--ops linear,unembed`): con el benchmark de antes, el unembed de 128 filas con
+  d_model 256 da 1,0199 ms con `--cpu 1` y 0,1044 ms con `--cpu 0`; con el corregido, 0,1044 ms con `--cpu 1`.
+- **Solución:** `benchKernels` hace dos pasadas: primero todas las filas de la GPU y después todas las de la CPU (comentario en
+  `bench/bench_gpu_engine.cpp`). Las 580 filas de la GPU de `results/ours/gpu_engine/kernels.csv` (`gpu-*-kernel` y `gpu-*-e2e`) se volvieron a
+  medir el 2026-12-18 con el binario corregido y la máquina ociosa (carga 0,00 al empezar y 0,66 al terminar, `kernels_gpu_rerun.log`; ese log
+  trae también las filas CPU-seq de la repetición, que no se usan en el CSV), con el
+  mismo comando de `scripts/bench_ours.sh` (`--runs 10 --warmup 3 --part kernels --cpu 1 --preliminary 0`). Las 145 filas CPU-seq siguen siendo
+  las de la sesión final (`kernels.log`): el error no toca los tiempos de la CPU, y son las que usan como referencia el control de E62
+  (`kernels_cpu_mt.csv`) y `results/ours/cpu_seq/`; la repetición también midió CPU-seq y dio una mediana 1,10 veces la de la sesión final, del
+  orden de la diferencia entre sesiones que ya registró E62 (1,08); con esa CPU-seq, 3 de los 70 cruces contra CPU-seq de la tabla (35 familias, kernel y con
+  copias) caerían en otro tamaño medido, todos casos cerca del empate (LayerNorm de 256 columnas, linear 1024 → 4096 y convolución de 1024 con copias). Se regeneraron `all.csv` y `results/scoreboard.csv`: sólo cambió S4, menos de un
+  2 % en la columna del kernel (N = 2048 con atención causal completa, 24,43 → 24,88 ms; la razón sigue en 0,10; con ventana 128 y N = 2048 la razón pasa de
+  1,66 a 1,65). Lo más afectado (mediana de la razón vieja / nueva en las filas de kernel de cada familia): unembed 6,1 veces, GELU 1,9, convolución de
+  decode 1,4, el linear 1024 → 4096 con pocas filas hasta 7 veces, y algunos casos de la atención de decode con 4 cabezas hasta 2,7; la LayerNorm, la
+  atención de prefill y el embedding casi no cambian. Las filas con copias se movieron por el ruido del host (mediana de la razón 0,91; 8 de cada 10
+  entre 0,80 y 1,26), salvo las del unembed, que también estaban afectadas. Lo que cambió en las conclusiones: E62 (el unembed gana a CPU-mt
+  con copias desde 16 filas con los dos d_model; antes, nunca con d_model 256 y desde 128 filas con 1024), E15 (el unembed ingenuo es 3,8 veces
+  más lento que el optimizado con 128 filas, no 18; la LayerNorm optimizada gana 50 veces y no 48) y los tiempos de la atención de decode de E17 en el informe.
+- **Cómo evitarlo:** no intercalar, en una misma corrida, referencias largas de CPU con mediciones cortas de GPU: medir cada dispositivo en su
+  propia pasada. Dos filas que deberían coincidir (la misma función con la misma forma) son un control gratis; compararlas antes de cerrar
+  una tabla habría encontrado esto en la sesión final.
+
 ## Experimentos realizados
 
 ### E1. ¿Cuántos pasos de entrenamiento? (2026-12-15)
@@ -2535,7 +2569,7 @@ en el momento en que ocurre.
   tiempo del kernel (columna `-kernel`), por eso el motor completo (E18) gana desde el primer token.
 - **Lectura:** lo que cambia de la versión ingenua a la optimizada es coalescencia y reducción por warp en los productos y en la
   LayerNorm (una fila entera para un bloque y no para una hebra); en la atención, no materializar S. Lo elemental no gana nada.
-- **Medición final (2026-12-17, `results/ours/gpu_engine/kernels.csv`, 10 corridas, carga 1, sin `-prelim`; ms, kernel ingenuo / kernel optimizado / punta a punta optimizado / CPU-seq):** linear 1 fila 1024 -> 256: 0,1219 / 0,0092 / 0,2101 / 0,1042; 16 filas 256 -> 768: 0,0522 / 0,0188 / 0,2155 / 0,9597; 128 filas 256 -> 1024: 0,4161 / 0,1126 / 0,4128 / 9,995; 512 filas 1024 -> 4096: 23,37 / 6,10 / 8,21 / 826 (unos 0,7 TFLOP/s, E56). Unembed 1 fila 1024: 0,634 / 0,087 / 1,40 / 0,380; 128 filas: 7,78 / 0,436 / 0,993 / 49,65. LayerNorm 512 x 1024: 0,580 / 0,0121 / 0,593 / 0,495 (48 veces el kernel); 1 fila de 256: 0,0167 / 0,0046. Convolución 2048 x 1024: 0,0587 / 0,0205 / 1,553 / 4,03. GELU 2048 x 1024: 0,0573 / 0,0379; 2048 x 4096: 0,389 / 0,393 (empate: memoria). Atención de prefill, 512 consultas con 4 cabezas: 1,064 / 0,419 (2,5 veces; las 21 veces de la serie preliminar no se repiten); 2048 consultas con 16 cabezas: 68,6 / 24,4 (2,8 veces); con ventana 128: 7,89 / 3,05. Con copias, la GPU pierde con 1 fila (0,21 contra 0,10 ms en 1024 -> 256) y gana desde 16 filas (0,216 contra 0,96 ms) y por 100 veces con 512 filas; LayerNorm de 1024 columnas con 512 filas pierde por poco contra la CPU (0,593 contra 0,495 ms); la convolución con 2048 filas ya gana (1,55 contra 4,03 ms).
+- **Medición final (2026-12-17, `results/ours/gpu_engine/kernels.csv`, 10 corridas, carga 1, sin `-prelim`; las columnas de la GPU son las de la repetición del 2026-12-18 con el benchmark corregido, P77; ms, kernel ingenuo / kernel optimizado / punta a punta optimizado / CPU-seq):** linear 1 fila 1024 -> 256: 0,1099 / 0,0092 / 0,2070 / 0,1042; 16 filas 256 -> 768: 0,0522 / 0,0189 / 0,1882 / 0,9597; 128 filas 256 -> 1024: 0,3778 / 0,1024 / 0,4409 / 9,995; 512 filas 1024 -> 4096: 23,37 / 6,10 / 9,40 / 826 (unos 0,7 TFLOP/s, E56). Unembed 1 fila 1024: 0,111 / 0,0192 / 0,516 / 0,380; 128 filas: 1,50 / 0,398 / 1,07 / 49,65 (3,8 veces el kernel; las 18 veces de la sesión final eran P77). LayerNorm 512 x 1024: 0,581 / 0,0117 / 0,620 / 0,495 (50 veces el kernel); 1 fila de 256: 0,0174 / 0,0047. Convolución 2048 x 1024: 0,0540 / 0,0202 / 1,745 / 4,03. GELU 2048 x 1024: 0,0266 / 0,0184 (1,4 veces); 2048 x 4096: 0,392 / 0,393 (empate: memoria). Atención de prefill, 512 consultas con 4 cabezas: 1,072 / 0,422 (2,5 veces; las 21 veces de la serie preliminar no se repiten); 2048 consultas con 16 cabezas: 68,6 / 24,9 (2,8 veces); con ventana 128: 7,25 / 3,05 (2,4 veces). Con copias, la GPU pierde con 1 fila (0,21 contra 0,10 ms en 1024 -> 256) y gana desde 4 filas (E62), con 16 filas de 256 -> 768 por 5 veces (0,188 contra 0,96 ms) y con 512 filas de 1024 -> 4096 por 88 veces (9,40 contra 826 ms); LayerNorm de 1024 columnas con 512 filas pierde por poco contra la CPU (0,620 contra 0,495 ms); la convolución con 2048 filas ya gana (1,745 contra 4,03 ms).
 
 ### E16. ¿Hasta cuántas filas conviene el kernel de un warp por fila de W? (2026-12-17)
 - **Pregunta:** para el decode por lotes, ¿qué kernel usa `gpu_linear` optimizado y hasta qué lote?
@@ -2778,8 +2812,8 @@ en el momento en que ocurre.
   | S2 lote 16, ctx 2048 (ms por paso de 16) | 29,91 (GPU opt) | 34,24 | 34,85 | 1,15 |
   | S3 prefill 512 (ms) | 222,8 (GPU opt) | 28,31 | 29,24 | 0,13 |
   | S3 prefill 2048 (ms) | 1085 (GPU opt) | 154,97 | 154,65 | 0,14 |
-  | S4 atención, N 512 / 1024 / 2048, causal completa (ms) | 1,553 / 6,074 / 24,43 | 0,272 / 0,731 / 2,531 | 0,315 / 0,874 / 2,858 | 0,18 / 0,12 / 0,10 |
-  | S4 ventana 128, N 512 / 1024 / 2048 (ms) | 0,699 / 1,465 / 3,054 | 0,448 / 1,323 / 5,052 | 0,443 / 1,482 / 5,323 | 0,64 / 0,90 / 1,66 |
+  | S4 atención, N 512 / 1024 / 2048, causal completa (ms) | 1,561 / 6,082 / 24,88 | 0,272 / 0,731 / 2,531 | 0,315 / 0,874 / 2,858 | 0,17 / 0,12 / 0,10 |
+  | S4 ventana 128, N 512 / 1024 / 2048 (ms) | 0,699 / 1,473 / 3,054 | 0,448 / 1,323 / 5,052 | 0,443 / 1,482 / 5,323 | 0,64 / 0,90 / 1,65 |
   | S5 top-p, vocab 1024, lote 1 / 64 (ms) | 0,0205 / 0,0492 (kernel) | 0,257 / 0,317 | 0,154 / 0,152 | 12,6 / 6,4 |
   | S6 BPE 768 fusiones (ms) | 232,9 (GPU opt) | 1576 (Hugging Face, CPU) | no aplica | 6,8 |
   | S7 servidor, 16 clientes (tokens/s), carga igualada | 14485 (GPU) | 5657 | 8587 | 2,56 |
@@ -2791,7 +2825,7 @@ en el momento en que ocurre.
 - **Lectura:** gana el motor propio donde el trabajo es de lanzamientos y sincronizaciones (S1 con 4 a 7 veces, S5, S6, S7); pierde donde manda el cómputo FP32 denso
   (S3 con 7 veces, S4 de atención completa con 5 a 10 veces) y empata o pierde por poco en S2 con lote 1 (lectura de pesos). Las causas con números están en E56 (roofline)
   y E57 (líneas de tiempo). `torch.compile` ayuda a S1 (2,2 y 1,7 veces menos tiempo), S5 (1,7 a 2,1 veces) y S7 (1,4 a 1,5 veces), no cambia S3 y empeora S2 con lote 1 un 13 % y S4 de 13 a 20 %.
-- **Archivos:** `results/scoreboard.csv`, `results/torch/cuda.csv`, `results/ours/*`.
+- **Archivos:** `results/scoreboard.csv`, `results/torch/cuda.csv`, `results/ours/*`. Las celdas de S4 son las del `kernels.csv` repetido el 2026-12-18 (P77): se movieron menos de un 2 % (24,43 → 24,88 ms con N = 2048); las demás filas del marcador no cambiaron.
 
 ### E56. Roofline de la RTX 4050 Laptop: dónde caen los kernels (2026-12-17)
 - **Pregunta:** pregunta 1 de 6.7: ¿qué kernels están limitados por memoria y qué tan cerca llegan del techo?
@@ -2849,7 +2883,7 @@ en el momento en que ocurre.
 - **Pregunta:** pregunta 6 de 6.7.
 - **Resultado (ms; CPU-mt con el mejor N / GPU opt / razón):** modelo 1024 x 12, prefill de 32: 277 (12) / 14,6 / 19; 128: 962 (16) / 53,7 / 18; 512: 4037 (12) / 222,8 / 18; 2048: 17360 (16) / 1085 / 16.
   Modelo entrenado: prefill 32: 12,2 (16) / 0,85 / 14; 256: 76,6 (16) / 4,61 / 17. Decode ctx 32: 1,67 (4 hilos) / 0,42 / 4,0; modelo grande ctx 2048: 20,1 (6) / 10,50 / 1,9. Contra CPU-seq a 2048 tokens: 130 s / 1,085 s = 120 veces.
-  Atención de prefill (kernel opt contra CPU-seq, 16 cabezas, N = 2048): 24,4 ms contra 784 ms (32 veces).
+  Atención de prefill (kernel opt contra CPU-seq, 16 cabezas, N = 2048): 24,9 ms contra 784 ms (32 veces; kernel de la repetición de P77).
 - **Lectura:** la GPU gana desde el primer token para el motor completo (los pesos están en el dispositivo): con un prompt de 32 tokens el modelo entrenado ya es 14 veces más rápido que CPU-mt. Las operaciones sueltas
   con copias (E15) sí pierden con pocas filas. A 2048 tokens: 16 veces contra el mejor CPU-mt y 120 contra CPU-seq. El decode del modelo grande, que es de lectura de pesos, gana sólo 1,9 veces contra
   6 hilos: el decode es de lectura de pesos y la GPU lee 5 veces más rápido (160 contra 30 GB/s), pero a contexto 2048 el paso de la GPU sube de 3,9 a 10,5 ms por la atención de una sola solicitud (16 bloques en 20 SM, E56), mientras que la CPU reparte la atención entre sus hilos (17,1 a 20,1 ms).
@@ -2868,7 +2902,7 @@ en el momento en que ocurre.
   en `test_gpu_sampling` y `test_gpu_bpe` no terminó dentro del límite (el modo de carreras es mucho más lento con muchas filas y rondas; no se midió cuánto): sin resultado.
 - **Lo que no se hizo:** ThreadSanitizer del servidor no se corrió en esta sesión.
 
-### E62. ¿Desde qué tamaño le gana la GPU a CPU-mt, kernel por kernel? (2026-12-17)
+### E62. ¿Desde qué tamaño le gana la GPU a CPU-mt, kernel por kernel? (2026-12-17; filas de la GPU repetidas el 2026-12-18, P77)
 - **Pregunta:** 6.2 pide, por kernel, el tamaño de cruce desde el que la GPU le gana a CPU-mt; la tabla de kernels (E15 y la medición final
   de `kernels.csv`) sólo tenía CPU-seq. Esperaba que el cruce subiera bastante en las familias que CPU-mt reparte bien (los productos de
   muchas filas, la atención de prefill) y que no cambiara en las que el motor CPU-mt deja secuenciales.
@@ -2878,33 +2912,37 @@ en el momento en que ocurre.
   terminar; la corrida no pasó por `bench_ours.sh`, así que el `.log` no la registra). Sólo tienen fila CPU-mt los kernels con versión
   paralela en `cpu_ops_mt.h`: linear, unembed (el producto sin sesgo, como su fila CPU-seq) y la atención de decode y de prefill. Los
   demás (embedding, layer_norm, conv, gelu, residual_add) son secuenciales también en el motor CPU-mt, así que para ellos CPU-mt es CPU-seq.
-  Antes de medir, cada caso comprueba que la salida de CPU-mt sea idéntica bit a bit a la de CPU-seq. Las filas de la GPU son las de la
-  sesión final (`kernels.csv`) y no se volvieron a medir; como control, la misma corrida repite CPU-seq: la mediana de la razón contra la
+  Antes de medir, cada caso comprueba que la salida de CPU-mt sea idéntica bit a bit a la de CPU-seq. Las filas CPU-seq son las de la
+  sesión final (`kernels.csv`); como control, la misma corrida repite CPU-seq: la mediana de la razón contra la
   sesión final es 1,08 (0,63 a 1,60 en los 124 casos de más de 0,01 ms; los extremos son casos de menos de 0,1 ms), así que las dos
-  sesiones son comparables dentro de un 10 %. `scripts/bench_ours.sh` corre esta parte con `--cpu 0`: CPU-seq ya está en `kernels.csv`
+  sesiones son comparables dentro de un 10 %. Las filas de la GPU de `kernels.csv` son las que se volvieron a medir el 2026-12-18 con el benchmark
+  corregido (P77): en las de la sesión final, los casos que seguían a una referencia larga de CPU se midieron con los relojes de la GPU bajos, y con ellas el unembed de d_model 256 no ganaba nunca con copias.
+  `scripts/bench_ours.sh` corre esta parte con `--cpu 0`: CPU-seq ya está en `kernels.csv`
   y, como el script junta todos los CSV de la carpeta en `all.csv`, las filas de control quedarían repetidas. Para cada caso se toma el número de hilos más rápido; el cruce es el menor tamaño desde el
-  que la GPU gana en ese tamaño y en todos los mayores.
+  que la GPU gana en ese tamaño y en todos los mayores. Los cruces y los rangos de abajo salen de un script sobre los dos CSV completos.
 - **Resultado (ms: mejor CPU-mt / GPU-opt, kernel / GPU-opt, con copias):**
   - linear, las cinco formas medidas: el kernel gana desde 1 fila; con las copias, desde 16 filas en todas. 1024 → 4096: 1 fila 0,386 /
-    0,291 / 5,21; 4 filas 1,05 / 0,211 / 2,15; 16 filas 3,73 / 0,500 / 2,04; 512 filas 105,8 / 6,10 / 8,21. Contra CPU-seq el cruce con
-    copias era de 4 filas (1024 → 4096 con 4 filas: 6,47 ms en CPU-seq).
-  - unembed: el kernel gana desde 1 fila; con las copias, desde 128 filas con d_model 1024 (7,92 / 0,436 / 0,993) y en ningún tamaño
-    medido con d_model 256 (128 filas: 1,66 / 1,07 / 2,29).
+    0,0536 / 1,70; 4 filas 1,05 / 0,0573 / 1,94; 16 filas 3,73 / 0,204 / 2,13; 512 filas 105,8 / 6,10 / 9,40. Contra CPU-seq el cruce con
+    copias es de 4 filas (1024 → 4096 con 4 filas: 6,47 ms en CPU-seq).
+  - unembed: el kernel gana desde 1 fila; con las copias, desde 16 filas con los dos d_model, igual que contra CPU-seq. d_model 256: 1 fila
+    0,0694 / 0,0082 / 0,236 (pierde); 16 filas 0,333 / 0,0209 / 0,245; 128 filas 1,66 / 0,103 / 0,427. d_model 1024: 1 fila 0,186 / 0,0192 /
+    0,516 (pierde); 16 filas 1,01 / 0,0696 / 0,669; 128 filas 7,92 / 0,398 / 1,07. Con las filas de la sesión final el unembed de 256 no ganaba
+    en ningún tamaño y el de 1024 recién con 128 filas (128 filas de 256: 1,07 ms el kernel y 2,29 con copias): era el error de P77.
   - atención de prefill: el kernel gana desde el tamaño más chico medido (32 consultas sin ventana, 256 con ventana 128); con las copias,
-    desde 128 consultas sin ventana (16 × 64: 0,755 / 0,118 / 0,443) y desde 256 con ventana, el mismo cruce que contra CPU-seq. Con
-    2048 consultas y 16 × 64: 159,5 / 24,4 / 26,0 sin ventana y 16,4 / 3,05 / 6,04 con ventana.
+    desde 128 consultas sin ventana (16 × 64: 0,755 / 0,119 / 0,526) y desde 256 con ventana, el mismo cruce que contra CPU-seq. Con
+    2048 consultas y 16 × 64: 159,5 / 24,9 / 29,1 sin ventana y 16,4 / 3,05 / 7,02 con ventana.
   - atención de decode: con las copias la GPU no gana en ningún tamaño, porque cada llamada copia la caché de K y V entera (16 × 64,
-    contexto 2048, lote 64: 27,6 / 5,99 / 103,1). El kernel gana desde contexto 32 con lotes de 16 y 64 sin ventana y desde 256 con
-    ventana; con lote 1 y sin ventana no gana en ningún contexto (16 × 64 con 2048: 0,251 / 0,305; 4 × 64 con 2048: 0,121 / 0,301).
-- **Lectura:** en los productos de 128 filas o más el mejor CPU-mt (12 a 16 hilos) es 6 a 8 veces CPU-seq, y las copias de los pesos (de 0,75 a 16
-  MiB) fijan en la GPU un piso de 0,16 a 2,1 ms (5,2 en la corrida de 1 fila de 1024 → 4096) que un producto de 4 filas ya no alcanza a pagar contra CPU-mt; por eso el cruce con copias
-  del linear sube de 4 a 16 filas. La atención de prefill crece con el cuadrado de N y el cruce no se movió. La atención de decode de una
+    contexto 2048, lote 64: 27,6 / 5,99 / 110,9). El kernel gana desde contexto 32 con lotes de 16 y 64 sin ventana y desde 256 con
+    ventana; con lote 1 y sin ventana no gana en ningún contexto (16 × 64 con 2048: 0,251 / 0,305; 4 × 64 con 2048: 0,121 / 0,297).
+- **Lectura:** en los linear de 128 filas o más el mejor CPU-mt (12 a 16 hilos) es 6 a 8 veces CPU-seq (5,5 en el unembed de 128 filas con d_model 256), y las copias de los pesos (de 0,75 a 16
+  MiB) fijan en la GPU un piso de 0,16 a 1,70 ms (lo que tarda con copias una sola fila, del linear 256 → 768 al 1024 → 4096) que un producto de 4 filas ya no alcanza a pagar contra CPU-mt; por eso el cruce con copias
+  del linear sube de 4 a 16 filas. El unembed se midió con 1, 16 y 128 filas: cruza en 16 contra los dos. La atención de prefill crece con el cuadrado de N y el cruce no se movió. La atención de decode de una
   sola consulta lanza un bloque por cabeza (4 o 16), muy poco para llenar la GPU, mientras CPU-mt reparte esas mismas cabezas entre
-  hilos: con lote 1 empatan o gana la CPU; con lote 16 o 64 el kernel gana entre 3,3 y 118 veces. Las copias de la atención de decode miden
+  hilos: con lote 1 empatan o gana la CPU; con lote 16 o 64 el kernel gana entre 3,3 y 125 veces (los 28 casos). Las copias de la atención de decode miden
   un uso que el motor no tiene: en `GpuEngine` la caché vive en la GPU y nunca se copia, así que para el motor la comparación que vale es
   la del kernel. Que CPU-mt sea más lento que CPU-seq en los casos más chicos (la atención de decode con ventana, por ejemplo) es el
   costo de despertar a los hilos (D28).
-- **Conclusión:** contando las copias, la GPU le gana a CPU-mt en el prefill desde unas 16 filas en los productos y 128 consultas en la
+- **Conclusión:** contando las copias, la GPU le gana a CPU-mt en el prefill desde unas 16 filas en los productos (linear y unembed) y 128 consultas en la
   atención. En el decode de una sola petición el producto gana sólo porque los pesos ya están en la GPU, y la atención de una consulta
   empata o pierde: lo que hace ganar al decode en la GPU es el lote (E37) y no un kernel más rápido.
 

@@ -5,12 +5,12 @@ S2,"batch 1, context 2048",ms/token,10.5183,gpu-opt,74.4678,20.4837,15.7973,10.5
 S2,"batch 16, context 2048",ms/step (16 tokens),29.9117,gpu-opt,,,63.1898,29.9117,,,,34.2414,34.8520,1.145,CPU engine has no batched decode row; torch value is ms per step of 16 tokens; gpu = step + top-p kernel (16 rows)
 S3,prompt 512,ms to first token,222.7805,gpu-opt,30182.1210,4036.5802,839.3598,222.7805,,424.2383,12,28.3050,29.2360,0.127,cpu-mt = 12 threads
 S3,prompt 2048,ms to first token,1084.9604,gpu-opt,131219.8258,17359.8061,3882.4681,1084.9604,,3300.8850,16,154.9707,154.6539,0.143,cpu-mt = 16 threads
-S4,"N 512, full causal",ms,1.5534,gpu-opt,44.7281,,3.7165,1.5534,2.3823,,,0.2724,0.3150,0.175,ours = fused attention kernel (events); e2e column = with host copies; torch = scaled_dot_product_attention
-S4,"N 512, window 128",ms,0.6988,gpu-opt,19.5066,,1.6152,0.6988,1.6311,,,0.4484,0.4429,0.642,ours = fused attention kernel (events); e2e column = with host copies; torch = scaled_dot_product_attention
-S4,"N 1024, full causal",ms,6.0743,gpu-opt,191.5597,,15.5474,6.0743,7.2955,,,0.7310,0.8743,0.120,ours = fused attention kernel (events); e2e column = with host copies; torch = scaled_dot_product_attention
-S4,"N 1024, window 128",ms,1.4652,gpu-opt,47.8494,,3.4416,1.4652,3.3128,,,1.3232,1.4819,0.903,ours = fused attention kernel (events); e2e column = with host copies; torch = scaled_dot_product_attention
-S4,"N 2048, full causal",ms,24.4296,gpu-opt,783.9934,,68.6116,24.4296,25.9898,,,2.5314,2.8583,0.104,ours = fused attention kernel (events); e2e column = with host copies; torch = scaled_dot_product_attention
-S4,"N 2048, window 128",ms,3.0536,gpu-opt,89.0219,,7.8861,3.0536,6.0416,,,5.0524,5.3232,1.655,ours = fused attention kernel (events); e2e column = with host copies; torch = scaled_dot_product_attention
+S4,"N 512, full causal",ms,1.5606,gpu-opt,44.7281,,3.7330,1.5606,2.8133,,,0.2724,0.3150,0.175,ours = fused attention kernel (events); e2e column = with host copies; torch = scaled_dot_product_attention
+S4,"N 512, window 128",ms,0.6994,gpu-opt,19.5066,,1.6117,0.6994,1.7727,,,0.4484,0.4429,0.641,ours = fused attention kernel (events); e2e column = with host copies; torch = scaled_dot_product_attention
+S4,"N 1024, full causal",ms,6.0820,gpu-opt,191.5597,,15.6145,6.0820,8.3056,,,0.7310,0.8743,0.120,ours = fused attention kernel (events); e2e column = with host copies; torch = scaled_dot_product_attention
+S4,"N 1024, window 128",ms,1.4734,gpu-opt,47.8494,,3.4785,1.4734,3.5461,,,1.3232,1.4819,0.898,ours = fused attention kernel (events); e2e column = with host copies; torch = scaled_dot_product_attention
+S4,"N 2048, full causal",ms,24.8806,gpu-opt,783.9934,,68.6177,24.8806,29.0705,,,2.5314,2.8583,0.102,ours = fused attention kernel (events); e2e column = with host copies; torch = scaled_dot_product_attention
+S4,"N 2048, window 128",ms,3.0544,gpu-opt,89.0219,,7.2530,3.0544,7.0202,,,5.0524,5.3232,1.654,ours = fused attention kernel (events); e2e column = with host copies; torch = scaled_dot_product_attention
 S5,"top-p 0.9, vocab 1024, batch 1",ms,0.0205,gpu-opt,0.0232,,0.0758,0.0205,0.0764,0.0579,1,0.2574,0.1539,12.556,gpu = kernel (events); e2e column = optimized with the logits copied from the host
 S5,"top-p 0.9, vocab 1024, batch 64",ms,0.0492,gpu-opt,2.7091,,0.1683,0.0492,0.1561,3.0223,1,0.3168,0.1519,6.439,gpu = kernel (events); e2e column = optimized with the logits copied from the host
 S6,"BPE training, 768 merges (vocab 1024), 3.9 MB",ms,232.9424,gpu-opt,2919.6277,1578.4618,280.7312,232.9424,,,,1576.0333,,6.766,"cpu-mt = 4 threads; the PyTorch columns are Hugging Face tokenizers (CPU, 1 thread of the library's default pool)"
