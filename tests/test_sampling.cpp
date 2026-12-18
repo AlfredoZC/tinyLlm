@@ -495,7 +495,9 @@ TEST(invalid_parameters_and_sizes_are_rejected) {
   const float nan = std::numeric_limits<float>::quiet_NaN();
   const SamplingParams bad[] = {makeParams(-1.0f, 0, 1.0f, 0), makeParams(nan, 0, 1.0f, 0),
                                 makeParams(1.0f, -1, 1.0f, 0), makeParams(1.0f, 0, -0.1f, 0),
-                                makeParams(1.0f, 0, nan, 0)};
+                                makeParams(1.0f, 0, nan, 0),
+                                makeParams(std::numeric_limits<float>::infinity(), 0, 1.0f, 0),
+                                makeParams(1.0f, 0, std::numeric_limits<float>::infinity(), 0)};
   for (const SamplingParams& params : bad) {
     bool threw = false;
     try {

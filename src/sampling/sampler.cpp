@@ -160,15 +160,16 @@ float uniform_from_random_bits(uint32_t bits) {
 }
 
 void validate_sampling_params(const SamplingParams& params) {
-  // Written as "not (x >= 0)" so that NaN is rejected too.
-  if (!(params.temperature >= 0.0f)) {
-    throw std::invalid_argument("temperature must be >= 0");
+  // Written as "not (x >= 0)" so that NaN is rejected too; infinity is rejected as well (a temperature of infinity
+  // divides every logit to 0, and a top_p of infinity is no cut: both are a mistake, not a setting).
+  if (!(params.temperature >= 0.0f) || !std::isfinite(params.temperature)) {
+    throw std::invalid_argument("temperature must be a finite number >= 0");
   }
   if (params.topK < 0) {
     throw std::invalid_argument("top_k must be >= 0");
   }
-  if (!(params.topP >= 0.0f)) {
-    throw std::invalid_argument("top_p must be >= 0");
+  if (!(params.topP >= 0.0f) || !std::isfinite(params.topP)) {
+    throw std::invalid_argument("top_p must be a finite number >= 0");
   }
 }
 

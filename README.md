@@ -86,6 +86,11 @@ Generate text with the CPU engine (greedy by default; `--temperature`, `--top-k`
 
 `generate` also takes `--threads N` (the multithreaded engine, CPU-mt; the logits are bit-identical to the sequential ones) and `--device gpu --impl naive|optimized` (the GPU engine, a build with `-DUSE_CUDA=ON` only).
 
+Run the concurrent server for a number of seconds with several client threads and live metrics (`--device cpu|gpu`, `--threads` and `--cpu-mode intra|across` for the CPU, `--max-batch`, `--clients`, `--tokens`):
+
+    build/server_demo --weights export/trained/weights.bin --merges data/tokenizer/merges.txt \
+                      --clients 16 --max-batch 16 --seconds 10
+
 ## Folder map
 
 | Folder | Contents |
