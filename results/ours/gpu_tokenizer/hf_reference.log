@@ -1,0 +1,12 @@
+== hf_reference: load before 1.03 1.82 3.47
+  tokenizer BPE training, 256 merges (vocab 512), 3.9 MB                 hf-bytelevel-regex           1127.432 ms  (min 1011.612, max 1134.739)
+  tokenizer BPE training, 512 merges (vocab 768), 3.9 MB                 hf-bytelevel-regex           1262.436 ms  (min 1237.021, max 1318.941)
+  S6        BPE training, 768 merges (vocab 1024), 3.9 MB                hf-bytelevel-regex           1474.914 ms  (min 1393.070, max 1546.823)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                             hf-bytelevel-regex           1440.063 ms  (min 1415.046, max 1547.519)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                             hf-bytelevel-regex              2.737 MB/s  (min 2.547, max 2.785)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                             hf-bytelevel-regex         966995.229 tokens/s  (min 899849.210, max 984091.065)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                             hf-ourmerges-noregex         1610.360 ms  (min 1547.342, max 1662.307)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                             hf-ourmerges-noregex            2.447 MB/s  (min 2.371, max 2.547)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                             hf-ourmerges-noregex       796622.098 tokens/s  (min 771727.542, max 829065.773)
+  the library's ids with our merges are identical to our tokens
+== hf_reference: load after 1.12 1.71 3.33

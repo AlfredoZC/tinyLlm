@@ -1,16 +1,18 @@
 scenario,case,mode,median,min,max,unit
-S1,"batch 1, context 32",eager,1.7368,1.5820,1.8489,ms/token
-S1,"batch 1, context 256",eager,1.8699,1.7647,2.1489,ms/token
-S2,"batch 1, context 2048",eager,23.6135,23.1126,25.4126,ms/token
-S2,"batch 16, context 2048",eager,160.0779,131.7968,214.3807,ms/token
-S3,prompt 512,eager,768.0772,743.9461,848.6891,ms to first token
-S3,prompt 2048,eager,4059.0285,3856.1010,4177.2246,ms to first token
-S4,"N 512, full causal",eager,9.2325,5.0400,10.2692,ms
-S4,"N 512, window 128",eager,5.5192,5.4521,5.7502,ms
-S4,"N 1024, full causal",eager,16.0217,15.2484,18.2856,ms
-S4,"N 1024, window 128",eager,21.4666,20.7968,22.3269,ms
-S4,"N 2048, full causal",eager,63.3722,50.0805,85.5201,ms
-S4,"N 2048, window 128",eager,89.1962,81.3005,133.3683,ms
-S5,"top-p 0.9, vocab 1024, batch 1",eager,0.0581,0.0537,0.0754,ms
-S5,"top-p 0.9, vocab 1024, batch 64",eager,2.0880,2.0511,2.2188,ms
-S7,"16 clients, prompt 64, 64 new tokens",eager,3037.3568,2857.3633,3174.1892,tokens/s
+S1,"batch 1, context 32",eager,1.3947,1.2807,1.5700,ms/token
+S1,"batch 1, context 256",eager,1.4523,1.3958,1.8851,ms/token
+S2,"batch 1, context 2048",eager,20.6016,20.3150,21.8847,ms/token
+S2,"batch 16, context 2048",eager,128.8747,125.8838,259.2694,ms/token
+S3,prompt 32,eager,62.8005,58.6956,74.6007,ms to first token
+S3,prompt 128,eager,177.9275,171.5273,226.9527,ms to first token
+S3,prompt 512,eager,681.3906,674.1688,716.7928,ms to first token
+S3,prompt 2048,eager,3721.2771,3650.7700,3971.5346,ms to first token
+S4,"N 512, full causal",eager,5.0922,4.8505,5.2565,ms
+S4,"N 512, window 128",eager,5.2513,5.1990,5.3330,ms
+S4,"N 1024, full causal",eager,14.5574,13.8300,24.5892,ms
+S4,"N 1024, window 128",eager,19.6425,19.4644,20.9160,ms
+S4,"N 2048, full causal",eager,47.4539,46.9143,55.5540,ms
+S4,"N 2048, window 128",eager,77.3708,76.7138,95.6082,ms
+S5,"top-p 0.9, vocab 1024, batch 1",eager,0.0501,0.0474,0.0709,ms
+S5,"top-p 0.9, vocab 1024, batch 64",eager,1.9818,1.9416,2.0823,ms
+S7,"16 clients, prompt 64, 64 new tokens",eager,3283.5758,3119.5878,3387.7496,tokens/s

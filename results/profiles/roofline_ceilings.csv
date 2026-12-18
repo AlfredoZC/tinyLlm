@@ -1,0 +1,5 @@
+ceiling,value,unit,source
+fp32_peak_flops,13091.1,GFLOP/s,"20 SM x 128 FP32 lanes x 2 FLOP x 2.557 GHz (median SM clock seen by ncu, clock control none)"
+fp32_peak_flops_spec_clock,12057.6,GFLOP/s,20 SM x 128 x 2 x 2.355 GHz (CUDA clockRate attribute of the device)
+dram_bandwidth_spec,192.0,GB/s,memory clock 8001 MHz x 2 (DDR) x 96-bit bus / 8 (device attributes reported by ncu)
+dram_bandwidth_measured,169.3,GB/s,"device-to-device copy of 512 MiB with PyTorch, bytes read + written over the median time"

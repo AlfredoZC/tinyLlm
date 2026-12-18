@@ -1,0 +1,13 @@
+scenario,case,mode,median,min,max,unit,runs,threads
+srv-conc,clients=1 throughput,gpu,1736.6683,1383.8407,2038.3267,tokens/s,10,1
+srv-conc,clients=1 latency p50,gpu,18.5900,15.0633,23.4967,ms,10,1
+srv-conc,clients=1 latency p95,gpu,22.2835,18.3670,25.6493,ms,10,1
+srv-conc,clients=1 mean batch,gpu,1.0000,1.0000,1.0000,requests,10,1
+srv-conc,clients=4 throughput,gpu,6545.4046,4929.8197,7283.2733,tokens/s,10,1
+srv-conc,clients=4 latency p50,gpu,19.1877,17.2710,25.8997,ms,10,1
+srv-conc,clients=4 latency p95,gpu,21.0841,17.9921,29.8718,ms,10,1
+srv-conc,clients=4 mean batch,gpu,3.9365,3.8750,3.9365,requests,10,1
+srv-conc,clients=16 throughput,gpu,14485.3503,12085.9008,15259.9613,tokens/s,10,1
+srv-conc,clients=16 latency p50,gpu,34.9395,32.7806,41.9052,ms,10,1
+srv-conc,clients=16 latency p95,gpu,38.6282,34.2996,45.2471,ms,10,1
+srv-conc,clients=16 mean batch,gpu,15.5000,15.5000,15.7460,requests,10,1

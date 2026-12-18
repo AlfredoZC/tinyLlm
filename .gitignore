@@ -9,3 +9,4 @@ run*/
 __pycache__/
 .ipynb_checkpoints/
 scratch*/
+results/profiles/raw/

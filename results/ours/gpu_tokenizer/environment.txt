@@ -1,0 +1,9 @@
+date: 2026-12-17T09:56:19-04:00
+gpu: NVIDIA GeForce RTX 4050 Laptop GPU, 576.80
+cpu: 13th Gen Intel(R) Core(TM) i7-13620H
+os: Linux 6.6.87.2-microsoft-standard-WSL2
+nvcc: Build cuda_12.9.r12.9/compiler.36037853_0
+build type: Release, USE_CUDA=ON
+commit: 9dbdc55 (with uncommitted changes)
+runs: 10 after 3 warm-up (the server benchmark and the --runs of a group may differ: see the runs column)
+preliminary: 0  smoke: 0

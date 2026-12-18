@@ -199,7 +199,7 @@ en el momento en que ocurre.
   la entrada y salida: ninguna aparece dentro de las funciones `_sequential` que los kernels imitan, que usan sólo
   bucles, punteros y `std::vector`, como el curso.
 
-### D14. Tolerancia frente a PyTorch: 1e-3 absoluto y relativo, medida en 1,6e-5 (2026-12-15)
+### D14. Tolerancia frente a PyTorch: 1e-3 absoluto y relativo, medida en 1,5e-5 (2026-12-15)
 - **Decisión:** el motor CPU coincide con `reference.json` si, para cada prompt, el error absoluto máximo de los
   logits del último token es ≤ 1e-3, el error relativo máximo es ≤ 1e-3 y los tokens greedy son idénticos. El
   error relativo es `|motor − PyTorch| / max(|PyTorch|, 1)`: el piso de 1 evita que un logit cercano a 0 dé un
@@ -353,6 +353,8 @@ en el momento en que ocurre.
   el test compara contra `std::stable_sort` en 10 tamaños con muchos empates.
 - **Costo:** el CPU ordena toda la fila aunque `top_k` sea 1; con 1024 tokens es despreciable frente a un
   paso de decode (microsegundos contra 10 ms).
+- **Actualización (D42):** lo que se ordena es el logit dividido por la temperatura y no la probabilidad en float; el
+  algoritmo, la estabilidad y el desempate por id menor son los de esta entrada.
 
 ### D23. Generador de números aleatorios: `std::mt19937` con conversión propia a [0, 1) (2026-12-15)
 - **Decisión:** `Sampler` usa `std::mt19937(seed)`, el generador que usa el curso (`sorting.cu`, `scan.cu`,
@@ -799,6 +801,8 @@ en el momento en que ocurre.
   para vocabularios chicos; `launch` de `cuda_compat.h` no tiene el tercer parámetro del lanzamiento y ampliar ese
   archivo compartido queda fuera de este trabajo. Los logits NaN no se validan (D24): con NaN el orden por
   enumeración puede repetir puestos.
+  **Actualización:** los NaN ya se tratan: P62 (el muestreo de GPU no escribe fuera de la memoria compartida ni devuelve un
+  token inválido) y D115 (`validate_sampling_params` exige parámetros finitos).
 
 ### D48. Bloque de 256 hilos en la GPU y de 64 en la emulación sin CUDA (2026-12-17)
 - **Decisión:** `GPU_SAMPLING_BLOCK_THREADS` es 256 con nvcc y 64 cuando el `.cu` se compila como C++.
@@ -837,6 +841,201 @@ en el momento en que ocurre.
   los tiempos no significan nada; mejor un error que una fila falsa en el CSV.
 - **Mediciones:** las de E11 a E14 son preliminares (el equipo no estaba ocioso); las finales se hacen con la
   máquina quieta.
+
+### D90. Un hilo planificador es dueño del modelo y los clientes sólo hablan con una cola (2026-12-17)
+- **Decisión:** `Server` (`src/server/server.{h,cpp}`) arranca un único hilo planificador en el constructor. Es el único que llama al
+  backend (motor, y con GPU el contexto CUDA). Los hilos cliente llaman a `submit`, que valida y tokeniza el prompt en el hilo del
+  cliente (`BpeTokenizer::encode` es `const` y sólo lee: es seguro desde varios hilos), lo mete en una cola y devuelve un
+  `std::future<Completion>`. `submit` nunca lanza: todo fallo llega como excepción en el future (`RequestRejected`, `ServerBusy`,
+  `ServerStopped`, `InternalError`). Es el diseño de `reference/server_example/tiny_server.cpp`: `Server::submit` mirra su
+  `Server::submit` (promise y future, `04_tasks_futures_promises/example_20.cpp`, el error por el future es `example_22.cpp`),
+  `RequestQueue` mirra el suyo (monitor con mutex y variable de condición, `07_condition_variables_queue/example_39.cpp`, `41` y
+  el cierre de `42`), `Server::schedulerLoop` mirra el suyo (tomar sin esperar, prefill, un paso de decode, sacar las terminadas con
+  `std::stable_partition`) y `Counters` mirra `Metrics` (`08_atomics_memory_model/example_43.cpp`). Lo que el ejemplo no tiene y es
+  nuestro: la interfaz de backend (D91), el pool de slots (D92), la validación (D93), la capacidad de la cola (D94), el apagado
+  con cancelación (D95) y el registro de errores en JSON.
+- **Alternativas:** (a) un mutex alrededor del motor y que cada cliente llame a `generate` por su cuenta: serializa todo, no hay
+  batching y con GPU varios hilos tocarían CUDA, lo que el enunciado (sección 5) prohíbe; (b) `std::async` o un `ThreadPool` con una
+  tarea por petición: cada petición tendría su hilo y su caché pero nadie decide qué entra a un paso de decode, así que no hay
+  batching continuo (`09_task_parallelism/example_55.cpp` es el pool que sí usamos, pero dentro del backend de CPU, D99); (c) un bucle
+  de eventos con `epoll`: no hay red en este proyecto, los clientes son hilos.
+- **Por qué:** el batching continuo exige una sola mano que, entre dos pasos, decida quién entra y quién sale (el diagrama del
+  enunciado). El planificador espera en la variable de condición **sólo cuando el batch está vacío** (`take(espaciosLibres,
+  batchVacío)`); con trabajo en curso toma lo que haya y sigue. Nadie hace espera activa ni duerme para esperar: las dos esperas
+  del servidor (la cola y el informe en vivo) son esperas con variable de condición.
+- **Cómo se prueba:** `only_the_scheduler_thread_calls_the_backend` registra los hilos que llaman al backend: exactamente uno, y no
+  es el de los clientes. `every_request_answered_exactly_once_with_sixteen_clients` (16 hilos × 5 peticiones).
+- **Afecta a:** todo el servidor; `apps/server_demo.cpp` y `bench/bench_server.cpp` usan sólo `submit` y `snapshot`.
+
+### D91. `InferenceBackend`: slots, prefill por lote, decode por lote y el muestreo dentro (2026-12-17)
+- **Decisión:** el servidor no conoce `CpuEngine` ni `GpuEngine`; habla con `InferenceBackend` (`src/server/backend.h`):
+  `prefill(items, n, primerosTokens)` (corre los prompts y muestrea el primer token de cada uno), `decodeStep(items, n,
+  siguientesTokens)` (un paso para `n` peticiones activas, cada una con su slot, su último token y su `Sampler`), `numSlots()`,
+  `kvBytesPerSlot()` y `config()`. Implementaciones: `CpuBackend` (D99) y `GpuBackend` (D100). El hilo planificador es el único que
+  las llama, así que no llevan locks.
+- **Alternativas:** que el backend devuelva los logits y el servidor muestree (la forma "dame sus logits"): obliga al backend de GPU
+  a copiar los logits al host aunque vaya a muestrear en la GPU, y deja al servidor depender de dónde viven los logits; un `template`
+  sobre el motor (sin funciones virtuales): el costo de una llamada virtual por paso (microsegundos) es nada frente a un paso de
+  milisegundos, y la interfaz permite probar el servidor con un decorador (`SpyBackend` en `tests/test_server.cpp`, que detiene al
+  planificador dentro de prefill y registra lo que se le pide).
+- **Por qué:** el muestreo va en el backend porque la GPU puede muestrear sin sacar los logits (D43); el resultado de una petición
+  depende sólo de sus logits y de su `Sampler` (D40), no de dónde se calculó.
+- **Afecta a:** `GpuBackend` copiaba los logits al host y `GpuSampler::sampleRequests` los volvía a subir (ver D100). **Actualización:**
+  resuelto en D110, los logits se muestrean donde los dejó el motor.
+
+### D92. Un pool de slots de KV reservado una vez; la petición sólo toma y devuelve un número (2026-12-17)
+- **Decisión:** el backend crea `numSlots` cachés al construirse (`CpuBackend`: un `KvCache` por slot; `GpuBackend`: un slot del
+  motor por slot, todos adquiridos al inicio). El servidor tiene una lista de slots libres (`freeSlots_`, reservada con `maxBatch`
+  elementos); al admitir una petición saca un slot, al terminar o fallar lo devuelve. `prefill` reinicia el slot (`KvCache::reset`:
+  `length = 0` y la historia de la convolución en ceros, P5), así que un slot reusado no arrastra nada de la petición anterior.
+  Durante el servicio estable no se reserva ninguna caché: lo que sí se reserva por petición es el `Sampler` (sus vectores de
+  trabajo, ver abajo) y el vector de tokens generados (con `reserve(límite)`).
+- **Alternativas:** `engine.newCache()` por petición (cada una reserva y llena de ceros 3,00 MiB); un pool dinámico que crece.
+- **Por qué, medido (E39):** `newCache()` 1,8 a 3,0 ms contra `reset()` 0,0002 ms, mediana de 101 repeticiones, con la máquina
+  saturada. Para una petición de cientos de milisegundos es poco (1 %), pero el pendiente de diseño del lote pedía un pool y el pool
+  además fija la memoria máxima desde el arranque: `maxBatch` × 3,00 MiB, sin sorpresas ni fallos de memoria a mitad del servicio.
+- **No resuelto (dicho claro):** `CpuEngine::runLayers` sigue pidiendo sus vectores temporales en cada paso (es el pendiente "Memoria de
+  trabajo" de esta bitácora y es código de `src/model/`, que no toqué), y cada `Sampler` reserva su memoria de trabajo la primera vez
+  que muestrea. "Sin reservas en el estado estable" vale para las cachés, no para esos temporales. `KvCache::sizeInBytes` cuenta la
+  historia de la convolución (18 KiB de 3 MiB); `kvBytesPerSlot` cuenta sólo K y V (P51).
+- **Afecta a:** la memoria del batching: 1, 4, 16 y 64 slots son 3, 12, 48 y 192 MiB con el modelo entrenado (E37).
+
+### D93. Qué se rechaza en `submit`, qué se recorta y por qué (2026-12-17)
+- **Decisión:** se rechaza con `RequestRejected` (por el future): `maxNewTokens < 1`, parámetros de muestreo inválidos
+  (`validate_sampling_params`), prompt vacío, y prompt con más tokens que el contexto. Antes de tokenizar se rechaza también un prompt
+  con más bytes que `contexto × (bytes del token más largo)`: ningún prompt más largo cabe, y tokenizar 10 MB cuesta una pasada de
+  BPE por fusión (768 pasadas), que un cliente hostil podría pedir sin límite. Un `maxNewTokens` que no cabe **no se rechaza, se
+  recorta**: un prompt de `n` tokens deja lugar a `contexto − n + 1` tokens generados (el primero sale del prefill, cada uno de los
+  siguientes de un paso de decode en la posición siguiente; es la cuenta de `apps/generate.cpp`), y la `Completion` dice
+  `FinishReason::ContextLimit` si el recorte lo puso el contexto y `MaxTokens` si lo pidió el cliente.
+- **Alternativas:** rechazar todo `maxNewTokens` que no quepa (obliga al cliente a conocer el contexto y a calcular
+  `contexto − n + 1` sobre tokens que sólo el servidor cuenta); lanzar excepciones desde `submit` (cada cliente tendría dos caminos de
+  error, uno al llamar y otro en `get`).
+- **Por qué:** `generate.cpp` ya recorta con aviso; un servidor que además dice por qué terminó (`finish`) deja al cliente decidir. Los
+  mensajes que llegan al cliente son genéricos; el detalle de un fallo interno va al registro en JSON (una línea por evento, con los
+  identificadores de las peticiones: es el identificador de correlación).
+- **Cómo se prueba:** `bad_requests_are_rejected_through_the_future` (siete rechazos, incluido un prompt de 10 MB), y
+  `prompt_that_fills_the_context_gets_one_token_and_longer_requests_are_clamped`: un prompt de exactamente 40 tokens (el contexto
+  del modelo de prueba) produce 1 token, y el resultado es igual al de `generate`.
+
+### D94. La cola tiene capacidad: llena, `submit` contesta `ServerBusy` (2026-12-17)
+- **Decisión:** `ServerConfig::maxQueued` (por defecto 1024) limita las peticiones que esperan. Con la cola llena, `submit` devuelve un
+  future con `ServerBusy`; el cliente decide si reintenta. `queueDepth` (atómico) se incrementa antes del `push` y se deshace si falla,
+  para que nunca sea negativo cuando el planificador es más rápido que el cliente.
+- **Alternativas:** cola sin límite (la memoria crece con la demanda y la latencia también, sin que nadie se entere); bloquear al
+  cliente en `submit` hasta que haya lugar (el cliente deja de poder responder, y viola la regla de que `submit` devuelve de
+  inmediato).
+- **Por qué:** una cola sin límite convierte una sobrecarga en latencias de minutos; con un límite el cliente se entera. 1024 es una
+  cota holgada para las pruebas y el demo (16 clientes), no un número medido: el valor útil depende de cuánta latencia tolera el
+  cliente, y se cambia por configuración.
+- **Cómo se prueba:** `full_queue_answers_server_busy_and_the_accepted_requests_still_finish` (el planificador detenido dentro de
+  prefill con una compuerta de `promise`/`future`, sin dormir; cola de 2; la cuarta petición recibe `ServerBusy` y las tres aceptadas
+  terminan; `submitted` cuenta 3, no 4).
+
+### D95. Apagado: `Drain` termina todo, `Cancel` falla todo, y cada promesa se cumple una sola vez (2026-12-17)
+- **Decisión:** `stop(modo)` no bloquea: cierra la cola (nadie más entra) y deja al planificador terminando; `join()` espera al hilo;
+  `shutdown(modo)` es los dos. `Drain` (el del destructor) atiende todo lo que ya estaba en la cola o en el batch; `Cancel` hace que
+  el planificador falle con `ServerStopped` lo que está en la cola y lo que está en el batch. Se puede llamar cualquier número de veces
+  y desde varios hilos (el `join` va dentro de un mutex, porque `std::thread::join` desde dos hilos a la vez es comportamiento
+  indefinido). Cada promesa se cumple en un único lugar por camino (`complete`, `failSequences`, `failPending`, `refuse`) y una
+  petición pasa de la cola al batch moviendo su `unique_ptr`, así que no hay copia que cumplir dos veces; y si el hilo planificador
+  muriera por una excepción inesperada, `schedulerMain` cierra la cola y falla lo pendiente. Un `push` y el cierre se ordenan con el
+  mismo mutex: una petición aceptada antes del cierre siempre la toma el planificador, una posterior recibe `ServerStopped`.
+- **Alternativas:** sólo `Drain` (un servidor ocupado no se puede abortar); sólo `Cancel` (el destructor descartaría trabajo
+  aceptado); dejar que el destructor de `std::promise` avise con `broken_promise` (el cliente vería `std::future_error` en vez de un
+  error del servidor).
+- **Cómo se prueba:** `drain_shutdown_finishes_every_pending_request` (6 peticiones, el planificador detenido, `stop(Drain)`, una
+  petición nueva recibe `ServerStopped`, al soltar las 6 terminan con los mismos tokens que el motor solo),
+  `cancel_shutdown_fails_every_pending_request_exactly_once` (las 6 fallan con `ServerStopped`, `completed + failed = submitted`,
+  profundidad de cola y batch en 0), `clients_racing_with_shutdown_get_a_value_or_server_stopped_never_nothing` (8 clientes que siguen
+  enviando mientras se cancela: 80 respuestas de 80), `shutdown_twice_and_from_two_threads_is_harmless`.
+- **Mutación:** al quitar a mano `releaseAll()` del camino de cancelación, la prueba seguía pasando: es una redundancia deliberada,
+  porque `schedulerMain` repite la liberación al salir. Por eso no cuenta como prueba de ese renglón.
+
+### D96. Métricas: contadores atómicos, una lista de latencias con mutex y los contadores antes que la promesa (2026-12-17)
+- **Decisión:** `Counters` (`src/server/metrics.h`) son `std::atomic` actualizados con `fetch_add`: aceptadas, rechazadas, terminadas,
+  fallidas, tokens de prompt, tokens generados (el primero de cada petición incluido), pasos de decode, suma de tamaños de batch,
+  profundidad de la cola y batch activo. `LatencyLog` guarda la latencia total de cada petición terminada detrás de un mutex (una
+  lista que crece no puede ser un atómico; se escribe una vez por petición, no por token). `snapshot()` copia todo; p50 y p95 son
+  interpolación lineal entre rangos (la de `numpy.percentile`, para comparar con el lado de Python del informe). Los contadores y la
+  latencia se actualizan **antes** de cumplir la promesa, así un cliente que recibe su respuesta ya la ve contada.
+- **Alternativas:** todo detrás de un mutex (el costo se mide en E35); contadores `memory_order_relaxed` (medido en E35: la diferencia
+  con el orden por defecto es menor que el ruido de la corrida); percentil por rango más cercano (salta de a escalones con pocas
+  peticiones).
+- **Por qué:** el lector (el informe en vivo) corre mientras los demás escriben; con atómicos no bloquea a nadie. Una instantánea tomada
+  con el servidor andando puede estar un paso desfasada entre dos campos (se leen uno por uno); tras el apagado es exacta, y las
+  pruebas (`metrics_add_up_after_a_run`) verifican las identidades: `tokensGenerated` = suma de tokens de las respuestas,
+  `batchSlotsUsed` = tokens − peticiones (el primer token de cada petición sale del prefill, no de un paso), `submitted` = `completed +
+  failed`.
+
+### D97. Cinco marcas de tiempo por petición para poder repartir su tiempo (2026-12-17)
+- **Decisión:** `Completion` lleva `submittedAt`, `enqueuedAt`, `admittedAt`, `firstTokenAt` y `finishedAt` (`steady_clock`), y los
+  métodos `tokenizeMs`, `queueMs`, `prefillMs`, `decodeMs` y `totalMs`, que suman exactamente el total (prueba
+  `completion_timestamps_are_ordered`). El cliente toma la sexta marca cuando `get()` devuelve: `get() − finishedAt` es el costo de
+  despertar. Es la respuesta a la pregunta 7 de la sección 6.7 (E38). El ejemplo tenía tres duraciones; con cinco puntos se pueden
+  calcular también las que no se pensaron antes.
+- **Por qué:** el `prefillMs` de una petición incluye esperar a que terminen los prefills de las otras que entraron en el mismo
+  turno (el prefill de varias peticiones nuevas bloquea los pasos de las activas); eso es una consecuencia del batching continuo que el
+  desglose deja ver.
+
+### D98. Lo que una petición produce no depende de con quién comparte el batch (2026-12-17)
+- **Decisión:** cada petición tiene su `Sampler` (semilla propia, D40) y su slot, y los pasos de los distintos lotes dan los mismos
+  logits (el motor de CPU es determinista, también con hilos, D27). El resultado: los tokens de una petición salen iguales a los del
+  bucle de `apps/generate.cpp` con la misma semilla, cualquiera que sea el tamaño del batch, el orden de llegada o los hilos.
+- **Cómo se prueba (cada una contra una corrida de una sola petición con `CpuEngine`):** greedy con batch 1, 3 y 8 (8 prompts),
+  muestreo con temperatura, top-k y top-p con batch 1 y 4 (y los dos resultados entre sí), 16 clientes × 5 peticiones mezclando
+  greedy y muestreo, y los tres modos del backend de CPU (D99). Mutaciones probadas a mano (se rompe el código, se corre la suite, se restaura): con el muestreo por defecto en vez del de la
+  petición fallan varias pruebas; con el límite de contexto desfasado en uno fallan 2; con los tokens sin contar en las métricas falla 1; si
+  una petición rechazada por cola llena se contara como aceptada falla 1; si no se liberara el slot tras un fallo de decode la suite se
+  colgaba (el límite de tiempo la cortó).
+- **Con la GPU:** el resultado no es idéntico bit a bit al de la CPU (otro orden de sumas, D14, D43): `tests/test_server_gpu.cpp`
+  acepta una diferencia de token sólo si los dos logits de la referencia difieren menos de 1e-3. La prueba pasa, pero no registra
+  cuántas diferencias de token aceptó por casi empate.
+
+### D99. `CpuBackend`: `IntraOp` o `AcrossRequests` (2026-12-17)
+- **Decisión:** el motor de CPU no tiene un decode por lotes, así que el lote es un bucle sobre las peticiones; con más de un hilo hay
+  dos formas de repartir. `IntraOp`: cada petición pasa por `CpuEngine` con el pool (CPU-mt de D27), los hilos se reparten la
+  petición. `AcrossRequests`: cada petición del paso es un trabajo del pool y corre por un motor secuencial: los hilos se reparten el
+  batch (un `future` por petición y se esperan todos al final, como el reparto de `09_task_parallelism/example_50.cpp`; si un trabajo
+  lanza, los demás terminan antes de relanzar la primera excepción, porque tienen referencias al llamador). Los dos dan los mismos
+  tokens (prueba `cpu_backend_modes_give_the_same_tokens`).
+- **Alternativas:** sólo `IntraOp` (con batch 16 usaría 8 hilos para una sola multiplicación de matrices pequeñas, cuando D28 y E5 ya
+  mostraron que repartir poco trabajo cuesta más de lo que ahorra).
+- **Por qué:** `AcrossRequests` es el análogo en CPU de lo que hace el batching en GPU: a más peticiones activas, más trabajo
+  independiente. Medido (E36, E37, preliminar): con 8 hilos y 16 clientes, 336 tokens/s contra 64 del secuencial. `IntraOp` no se midió
+  dentro del servidor (sí en `bench_engine`); la prueba sólo comprueba que da los mismos tokens.
+
+### D100. `GpuBackend`: `GpuEngine` y `GpuSampler`, sólo del hilo planificador (2026-12-17)
+- **Decisión:** `GpuBackend` (`src/server/gpu_backend.{h,cpp}`) crea un `GpuEngine` con `maxBatch = numSlots = lote máximo` y
+  adquiere todos sus slots al construirse. `prefill` corre cada prompt (`GpuEngine::prefill`, cada uno de otra longitud) y muestrea los
+  primeros tokens de todos con una llamada de `GpuSampler::sampleRequests`; `decodeStep` llama a `GpuEngine::decodeBatch` con
+  todas las peticiones y muestrea con `sampleRequests`. `--device gpu` en una compilación sin `USE_CUDA` falla con un error claro
+  (`createBackend`): sin CUDA el motor de GPU es una emulación con hilos pensada para las pruebas, miles de veces más lenta que la CPU.
+  El backend compila siempre (no hay `#ifdef` en `gpu_backend.cpp`); sólo `gpuBackendAvailable()` mira `USE_CUDA`.
+- **Qué falta y por qué:** `decodeBatch` devuelve los logits al host y `sampleRequests` los sube otra vez; los logits del último paso
+  están en la GPU (`GpuEngine::deviceLogits`) y un muestreo directo desde ahí ahorraría ese viaje (tamaño: `maxBatch × 1024 × 4`
+  bytes por paso), pero `GpuSampler` hoy sólo acepta logits del host. Es una mejora de `src/sampling/`, que no toqué.
+  **Actualización:** resuelto en D110: `GpuBackend` usa `decodeBatchDevice` y `sampleRequestsDevice`, y los logits ya no pasan por el host.
+- **Estado de la verificación:** con `-DUSE_CUDA=ON` en la RTX 4050, `test_server_gpu` pasa (4 pruebas: mismos tokens greedy que la
+  CPU, reproducible e independiente del lote) y el demo y el benchmark corren en la GPU (E36, E37). Pero `test_gpu_engine` (del
+  motor, no mío) dio 10 de 15 pruebas fallidas cuando lo corrí, a las 03:00 del 2026-12-17, con el motor aún en edición por otra
+  línea de trabajo: el servidor funciona con él en las pruebas del backend, pero los números de la GPU no se deben dar por
+  definitivos hasta que ese test pase. **Actualización:** con el motor terminado, `test_gpu_engine` pasa entero en la RTX 4050 y
+  `run_all_tests.sh --cuda` sale sin fallas (E46).
+
+### D101. El demo y el benchmark: opciones, esperas y la etiqueta preliminar (2026-12-17)
+- **Decisión:** `apps/server_demo.cpp` y `bench/bench_server.cpp` toman `--device`, `--threads`, `--cpu-mode intra|across`, `--tokens`,
+  `--max-batch` (demo), `--clients`, `--seconds`, `--seed` y el muestreo; el demo imprime, con un solo mutex para que ninguna línea
+  se mezcle, el encabezado (modelo, backend, batch, KV), una línea de métricas cada `--metrics-ms` (1000 por defecto: batch activo,
+  cola, terminadas, tokens/s del último intervalo y promedio, p50 y p95 hasta ahora), cada respuesta a medida que llega (cliente,
+  tokens de prompt y generados, tiempos, prompt y texto en una línea) y un resumen con el reparto del tiempo de una petición. `main`
+  espera `--seconds` con `wait_for` sobre una variable de condición (no `sleep`). El benchmark escribe el CSV de `bench_common.h` y,
+  por defecto, antepone `prelim-` al nombre del escenario (`--preliminary 0` lo quita): mientras otras líneas de trabajo comparten la
+  máquina un cuadro de números no debe poder confundirse con el definitivo. 5 corridas y 1 de calentamiento por defecto (una corrida del
+  servidor dura segundos; las demás mediciones usan 10 y 3), y la columna `runs` lo dice.
+- **Alternativas:** `sleep_for` en `main` (la regla del enunciado es no dormir para esperar); medir sólo la mediana sin dispersión.
+- **Qué mide:** el cliente es de ciclo cerrado (envía, espera el future, repite); para 1, 4 y 16 clientes se reparten `max(8, 2 × clientes)`
+  peticiones de 32 tokens. En el escenario de batching los clientes son igual al lote máximo, así el batch se llena.
 
 ### D50. Kernels del motor en `src/model/kernels/`, una familia por operación, ingenuo y optimizado (2026-12-17)
 - **Decisión:** `src/model/kernels/gpu_ops.{h,cu}` tiene una familia de kernels por operación del motor CPU
@@ -1198,200 +1397,6 @@ en el momento en que ocurre.
   rango y la nuestra una pasada completa por fusión (D11), así que en general podrían diferir en corridas como "aaaa"; en
   la Biblia no lo hacen. Es una confirmación externa de que la secuencia de tokens es la correcta.
 
-### D90. Un hilo planificador es dueño del modelo y los clientes sólo hablan con una cola (2026-12-17)
-- **Decisión:** `Server` (`src/server/server.{h,cpp}`) arranca un único hilo planificador en el constructor. Es el único que llama al
-  backend (motor, y con GPU el contexto CUDA). Los hilos cliente llaman a `submit`, que valida y tokeniza el prompt en el hilo del
-  cliente (`BpeTokenizer::encode` es `const` y sólo lee: es seguro desde varios hilos), lo mete en una cola y devuelve un
-  `std::future<Completion>`. `submit` nunca lanza: todo fallo llega como excepción en el future (`RequestRejected`, `ServerBusy`,
-  `ServerStopped`, `InternalError`). Es el diseño de `reference/server_example/tiny_server.cpp`: `Server::submit` mirra su
-  `Server::submit` (promise y future, `04_tasks_futures_promises/example_20.cpp`, el error por el future es `example_22.cpp`),
-  `RequestQueue` mirra el suyo (monitor con mutex y variable de condición, `07_condition_variables_queue/example_39.cpp`, `41` y
-  el cierre de `42`), `Server::schedulerLoop` mirra el suyo (tomar sin esperar, prefill, un paso de decode, sacar las terminadas con
-  `std::stable_partition`) y `Counters` mirra `Metrics` (`08_atomics_memory_model/example_43.cpp`). Lo que el ejemplo no tiene y es
-  nuestro: la interfaz de backend (D91), el pool de slots (D92), la validación (D93), la capacidad de la cola (D94), el apagado
-  con cancelación (D95) y el registro de errores en JSON.
-- **Alternativas:** (a) un mutex alrededor del motor y que cada cliente llame a `generate` por su cuenta: serializa todo, no hay
-  batching y con GPU varios hilos tocarían CUDA, lo que el enunciado (sección 5) prohíbe; (b) `std::async` o un `ThreadPool` con una
-  tarea por petición: cada petición tendría su hilo y su caché pero nadie decide qué entra a un paso de decode, así que no hay
-  batching continuo (`09_task_parallelism/example_55.cpp` es el pool que sí usamos, pero dentro del backend de CPU, D99); (c) un bucle
-  de eventos con `epoll`: no hay red en este proyecto, los clientes son hilos.
-- **Por qué:** el batching continuo exige una sola mano que, entre dos pasos, decida quién entra y quién sale (el diagrama del
-  enunciado). El planificador espera en la variable de condición **sólo cuando el batch está vacío** (`take(espaciosLibres,
-  batchVacío)`); con trabajo en curso toma lo que haya y sigue. Nadie hace espera activa ni duerme para esperar: las dos esperas
-  del servidor (la cola y el informe en vivo) son esperas con variable de condición.
-- **Cómo se prueba:** `only_the_scheduler_thread_calls_the_backend` registra los hilos que llaman al backend: exactamente uno, y no
-  es el de los clientes. `every_request_answered_exactly_once_with_sixteen_clients` (16 hilos × 5 peticiones).
-- **Afecta a:** todo el servidor; `apps/server_demo.cpp` y `bench/bench_server.cpp` usan sólo `submit` y `snapshot`.
-
-### D91. `InferenceBackend`: slots, prefill por lote, decode por lote y el muestreo dentro (2026-12-17)
-- **Decisión:** el servidor no conoce `CpuEngine` ni `GpuEngine`; habla con `InferenceBackend` (`src/server/backend.h`):
-  `prefill(items, n, primerosTokens)` (corre los prompts y muestrea el primer token de cada uno), `decodeStep(items, n,
-  siguientesTokens)` (un paso para `n` peticiones activas, cada una con su slot, su último token y su `Sampler`), `numSlots()`,
-  `kvBytesPerSlot()` y `config()`. Implementaciones: `CpuBackend` (D99) y `GpuBackend` (D100). El hilo planificador es el único que
-  las llama, así que no llevan locks.
-- **Alternativas:** que el backend devuelva los logits y el servidor muestree (la forma "dame sus logits"): obliga al backend de GPU
-  a copiar los logits al host aunque vaya a muestrear en la GPU, y deja al servidor depender de dónde viven los logits; un `template`
-  sobre el motor (sin funciones virtuales): el costo de una llamada virtual por paso (microsegundos) es nada frente a un paso de
-  milisegundos, y la interfaz permite probar el servidor con un decorador (`SpyBackend` en `tests/test_server.cpp`, que detiene al
-  planificador dentro de prefill y registra lo que se le pide).
-- **Por qué:** el muestreo va en el backend porque la GPU puede muestrear sin sacar los logits (D43); el resultado de una petición
-  depende sólo de sus logits y de su `Sampler` (D40), no de dónde se calculó.
-- **Afecta a:** `GpuBackend` copiaba los logits al host y `GpuSampler::sampleRequests` los volvía a subir (ver D100). **Actualización:**
-  resuelto en D110, los logits se muestrean donde los dejó el motor.
-
-### D92. Un pool de slots de KV reservado una vez; la petición sólo toma y devuelve un número (2026-12-17)
-- **Decisión:** el backend crea `numSlots` cachés al construirse (`CpuBackend`: un `KvCache` por slot; `GpuBackend`: un slot del
-  motor por slot, todos adquiridos al inicio). El servidor tiene una lista de slots libres (`freeSlots_`, reservada con `maxBatch`
-  elementos); al admitir una petición saca un slot, al terminar o fallar lo devuelve. `prefill` reinicia el slot (`KvCache::reset`:
-  `length = 0` y la historia de la convolución en ceros, P5), así que un slot reusado no arrastra nada de la petición anterior.
-  Durante el servicio estable no se reserva ninguna caché: lo que sí se reserva por petición es el `Sampler` (sus vectores de
-  trabajo, ver abajo) y el vector de tokens generados (con `reserve(límite)`).
-- **Alternativas:** `engine.newCache()` por petición (cada una reserva y llena de ceros 3,00 MiB); un pool dinámico que crece.
-- **Por qué, medido (E39):** `newCache()` 1,8 a 3,0 ms contra `reset()` 0,0002 ms, mediana de 101 repeticiones, con la máquina
-  saturada. Para una petición de cientos de milisegundos es poco (1 %), pero el pendiente de diseño del lote pedía un pool y el pool
-  además fija la memoria máxima desde el arranque: `maxBatch` × 3,00 MiB, sin sorpresas ni fallos de memoria a mitad del servicio.
-- **No resuelto (dicho claro):** `CpuEngine::runLayers` sigue pidiendo sus vectores temporales en cada paso (es el pendiente "Memoria de
-  trabajo" de esta bitácora y es código de `src/model/`, que no toqué), y cada `Sampler` reserva su memoria de trabajo la primera vez
-  que muestrea. "Sin reservas en el estado estable" vale para las cachés, no para esos temporales. `KvCache::sizeInBytes` cuenta la
-  historia de la convolución (18 KiB de 3 MiB); `kvBytesPerSlot` cuenta sólo K y V (P51).
-- **Afecta a:** la memoria del batching: 1, 4, 16 y 64 slots son 3, 12, 48 y 192 MiB con el modelo entrenado (E37).
-
-### D93. Qué se rechaza en `submit`, qué se recorta y por qué (2026-12-17)
-- **Decisión:** se rechaza con `RequestRejected` (por el future): `maxNewTokens < 1`, parámetros de muestreo inválidos
-  (`validate_sampling_params`), prompt vacío, y prompt con más tokens que el contexto. Antes de tokenizar se rechaza también un prompt
-  con más bytes que `contexto × (bytes del token más largo)`: ningún prompt más largo cabe, y tokenizar 10 MB cuesta una pasada de
-  BPE por fusión (768 pasadas), que un cliente hostil podría pedir sin límite. Un `maxNewTokens` que no cabe **no se rechaza, se
-  recorta**: un prompt de `n` tokens deja lugar a `contexto − n + 1` tokens generados (el primero sale del prefill, cada uno de los
-  siguientes de un paso de decode en la posición siguiente; es la cuenta de `apps/generate.cpp`), y la `Completion` dice
-  `FinishReason::ContextLimit` si el recorte lo puso el contexto y `MaxTokens` si lo pidió el cliente.
-- **Alternativas:** rechazar todo `maxNewTokens` que no quepa (obliga al cliente a conocer el contexto y a calcular
-  `contexto − n + 1` sobre tokens que sólo el servidor cuenta); lanzar excepciones desde `submit` (cada cliente tendría dos caminos de
-  error, uno al llamar y otro en `get`).
-- **Por qué:** `generate.cpp` ya recorta con aviso; un servidor que además dice por qué terminó (`finish`) deja al cliente decidir. Los
-  mensajes que llegan al cliente son genéricos; el detalle de un fallo interno va al registro en JSON (una línea por evento, con los
-  identificadores de las peticiones: es el identificador de correlación).
-- **Cómo se prueba:** `bad_requests_are_rejected_through_the_future` (siete rechazos, incluido un prompt de 10 MB), y
-  `prompt_that_fills_the_context_gets_one_token_and_longer_requests_are_clamped`: un prompt de exactamente 40 tokens (el contexto
-  del modelo de prueba) produce 1 token, y el resultado es igual al de `generate`.
-
-### D94. La cola tiene capacidad: llena, `submit` contesta `ServerBusy` (2026-12-17)
-- **Decisión:** `ServerConfig::maxQueued` (por defecto 1024) limita las peticiones que esperan. Con la cola llena, `submit` devuelve un
-  future con `ServerBusy`; el cliente decide si reintenta. `queueDepth` (atómico) se incrementa antes del `push` y se deshace si falla,
-  para que nunca sea negativo cuando el planificador es más rápido que el cliente.
-- **Alternativas:** cola sin límite (la memoria crece con la demanda y la latencia también, sin que nadie se entere); bloquear al
-  cliente en `submit` hasta que haya lugar (el cliente deja de poder responder, y viola la regla de que `submit` devuelve de
-  inmediato).
-- **Por qué:** una cola sin límite convierte una sobrecarga en latencias de minutos; con un límite el cliente se entera. 1024 es una
-  cota holgada para las pruebas y el demo (16 clientes), no un número medido: el valor útil depende de cuánta latencia tolera el
-  cliente, y se cambia por configuración.
-- **Cómo se prueba:** `full_queue_answers_server_busy_and_the_accepted_requests_still_finish` (el planificador detenido dentro de
-  prefill con una compuerta de `promise`/`future`, sin dormir; cola de 2; la cuarta petición recibe `ServerBusy` y las tres aceptadas
-  terminan; `submitted` cuenta 3, no 4).
-
-### D95. Apagado: `Drain` termina todo, `Cancel` falla todo, y cada promesa se cumple una sola vez (2026-12-17)
-- **Decisión:** `stop(modo)` no bloquea: cierra la cola (nadie más entra) y deja al planificador terminando; `join()` espera al hilo;
-  `shutdown(modo)` es los dos. `Drain` (el del destructor) atiende todo lo que ya estaba en la cola o en el batch; `Cancel` hace que
-  el planificador falle con `ServerStopped` lo que está en la cola y lo que está en el batch. Se puede llamar cualquier número de veces
-  y desde varios hilos (el `join` va dentro de un mutex, porque `std::thread::join` desde dos hilos a la vez es comportamiento
-  indefinido). Cada promesa se cumple en un único lugar por camino (`complete`, `failSequences`, `failPending`, `refuse`) y una
-  petición pasa de la cola al batch moviendo su `unique_ptr`, así que no hay copia que cumplir dos veces; y si el hilo planificador
-  muriera por una excepción inesperada, `schedulerMain` cierra la cola y falla lo pendiente. Un `push` y el cierre se ordenan con el
-  mismo mutex: una petición aceptada antes del cierre siempre la toma el planificador, una posterior recibe `ServerStopped`.
-- **Alternativas:** sólo `Drain` (un servidor ocupado no se puede abortar); sólo `Cancel` (el destructor descartaría trabajo
-  aceptado); dejar que el destructor de `std::promise` avise con `broken_promise` (el cliente vería `std::future_error` en vez de un
-  error del servidor).
-- **Cómo se prueba:** `drain_shutdown_finishes_every_pending_request` (6 peticiones, el planificador detenido, `stop(Drain)`, una
-  petición nueva recibe `ServerStopped`, al soltar las 6 terminan con los mismos tokens que el motor solo),
-  `cancel_shutdown_fails_every_pending_request_exactly_once` (las 6 fallan con `ServerStopped`, `completed + failed = submitted`,
-  profundidad de cola y batch en 0), `clients_racing_with_shutdown_get_a_value_or_server_stopped_never_nothing` (8 clientes que siguen
-  enviando mientras se cancela: 80 respuestas de 80), `shutdown_twice_and_from_two_threads_is_harmless`.
-- **Mutación:** al quitar a mano `releaseAll()` del camino de cancelación, la prueba seguía pasando: es una redundancia deliberada,
-  porque `schedulerMain` repite la liberación al salir. Por eso no cuenta como prueba de ese renglón.
-
-### D96. Métricas: contadores atómicos, una lista de latencias con mutex y los contadores antes que la promesa (2026-12-17)
-- **Decisión:** `Counters` (`src/server/metrics.h`) son `std::atomic` actualizados con `fetch_add`: aceptadas, rechazadas, terminadas,
-  fallidas, tokens de prompt, tokens generados (el primero de cada petición incluido), pasos de decode, suma de tamaños de batch,
-  profundidad de la cola y batch activo. `LatencyLog` guarda la latencia total de cada petición terminada detrás de un mutex (una
-  lista que crece no puede ser un atómico; se escribe una vez por petición, no por token). `snapshot()` copia todo; p50 y p95 son
-  interpolación lineal entre rangos (la de `numpy.percentile`, para comparar con el lado de Python del informe). Los contadores y la
-  latencia se actualizan **antes** de cumplir la promesa, así un cliente que recibe su respuesta ya la ve contada.
-- **Alternativas:** todo detrás de un mutex (el costo se mide en E35); contadores `memory_order_relaxed` (medido en E35: la diferencia
-  con el orden por defecto es menor que el ruido de la corrida); percentil por rango más cercano (salta de a escalones con pocas
-  peticiones).
-- **Por qué:** el lector (el informe en vivo) corre mientras los demás escriben; con atómicos no bloquea a nadie. Una instantánea tomada
-  con el servidor andando puede estar un paso desfasada entre dos campos (se leen uno por uno); tras el apagado es exacta, y las
-  pruebas (`metrics_add_up_after_a_run`) verifican las identidades: `tokensGenerated` = suma de tokens de las respuestas,
-  `batchSlotsUsed` = tokens − peticiones (el primer token de cada petición sale del prefill, no de un paso), `submitted` = `completed +
-  failed`.
-
-### D97. Cinco marcas de tiempo por petición para poder repartir su tiempo (2026-12-17)
-- **Decisión:** `Completion` lleva `submittedAt`, `enqueuedAt`, `admittedAt`, `firstTokenAt` y `finishedAt` (`steady_clock`), y los
-  métodos `tokenizeMs`, `queueMs`, `prefillMs`, `decodeMs` y `totalMs`, que suman exactamente el total (prueba
-  `completion_timestamps_are_ordered`). El cliente toma la sexta marca cuando `get()` devuelve: `get() − finishedAt` es el costo de
-  despertar. Es la respuesta a la pregunta 7 de la sección 6.7 (E38). El ejemplo tenía tres duraciones; con cinco puntos se pueden
-  calcular también las que no se pensaron antes.
-- **Por qué:** el `prefillMs` de una petición incluye esperar a que terminen los prefills de las otras que entraron en el mismo
-  turno (el prefill de varias peticiones nuevas bloquea los pasos de las activas); eso es una consecuencia del batching continuo que el
-  desglose deja ver.
-
-### D98. Lo que una petición produce no depende de con quién comparte el batch (2026-12-17)
-- **Decisión:** cada petición tiene su `Sampler` (semilla propia, D40) y su slot, y los pasos de los distintos lotes dan los mismos
-  logits (el motor de CPU es determinista, también con hilos, D27). El resultado: los tokens de una petición salen iguales a los del
-  bucle de `apps/generate.cpp` con la misma semilla, cualquiera que sea el tamaño del batch, el orden de llegada o los hilos.
-- **Cómo se prueba (cada una contra una corrida de una sola petición con `CpuEngine`):** greedy con batch 1, 3 y 8 (8 prompts),
-  muestreo con temperatura, top-k y top-p con batch 1 y 4 (y los dos resultados entre sí), 16 clientes × 5 peticiones mezclando
-  greedy y muestreo, y los tres modos del backend de CPU (D99). Mutaciones probadas a mano (se rompe el código, se corre la suite, se restaura): con el muestreo por defecto en vez del de la
-  petición fallan varias pruebas; con el límite de contexto desfasado en uno fallan 2; con los tokens sin contar en las métricas falla 1; si
-  una petición rechazada por cola llena se contara como aceptada falla 1; si no se liberara el slot tras un fallo de decode la suite se
-  colgaba (el límite de tiempo la cortó).
-- **Con la GPU:** el resultado no es idéntico bit a bit al de la CPU (otro orden de sumas, D14, D43): `tests/test_server_gpu.cpp`
-  acepta una diferencia de token sólo si los dos logits de la referencia difieren menos de 1e-3. La prueba pasa, pero no registra
-  cuántas diferencias de token aceptó por casi empate.
-
-### D99. `CpuBackend`: `IntraOp` o `AcrossRequests` (2026-12-17)
-- **Decisión:** el motor de CPU no tiene un decode por lotes, así que el lote es un bucle sobre las peticiones; con más de un hilo hay
-  dos formas de repartir. `IntraOp`: cada petición pasa por `CpuEngine` con el pool (CPU-mt de D27), los hilos se reparten la
-  petición. `AcrossRequests`: cada petición del paso es un trabajo del pool y corre por un motor secuencial: los hilos se reparten el
-  batch (un `future` por petición y se esperan todos al final, como el reparto de `09_task_parallelism/example_50.cpp`; si un trabajo
-  lanza, los demás terminan antes de relanzar la primera excepción, porque tienen referencias al llamador). Los dos dan los mismos
-  tokens (prueba `cpu_backend_modes_give_the_same_tokens`).
-- **Alternativas:** sólo `IntraOp` (con batch 16 usaría 8 hilos para una sola multiplicación de matrices pequeñas, cuando D28 y E5 ya
-  mostraron que repartir poco trabajo cuesta más de lo que ahorra).
-- **Por qué:** `AcrossRequests` es el análogo en CPU de lo que hace el batching en GPU: a más peticiones activas, más trabajo
-  independiente. Medido (E36, E37, preliminar): con 8 hilos y 16 clientes, 336 tokens/s contra 64 del secuencial. `IntraOp` no se midió
-  dentro del servidor (sí en `bench_engine`); la prueba sólo comprueba que da los mismos tokens.
-
-### D100. `GpuBackend`: `GpuEngine` y `GpuSampler`, sólo del hilo planificador (2026-12-17)
-- **Decisión:** `GpuBackend` (`src/server/gpu_backend.{h,cpp}`) crea un `GpuEngine` con `maxBatch = numSlots = lote máximo` y
-  adquiere todos sus slots al construirse. `prefill` corre cada prompt (`GpuEngine::prefill`, cada uno de otra longitud) y muestrea los
-  primeros tokens de todos con una llamada de `GpuSampler::sampleRequests`; `decodeStep` llama a `GpuEngine::decodeBatch` con
-  todas las peticiones y muestrea con `sampleRequests`. `--device gpu` en una compilación sin `USE_CUDA` falla con un error claro
-  (`createBackend`): sin CUDA el motor de GPU es una emulación con hilos pensada para las pruebas, miles de veces más lenta que la CPU.
-  El backend compila siempre (no hay `#ifdef` en `gpu_backend.cpp`); sólo `gpuBackendAvailable()` mira `USE_CUDA`.
-- **Qué falta y por qué:** `decodeBatch` devuelve los logits al host y `sampleRequests` los sube otra vez; los logits del último paso
-  están en la GPU (`GpuEngine::deviceLogits`) y un muestreo directo desde ahí ahorraría ese viaje (tamaño: `maxBatch × 1024 × 4`
-  bytes por paso), pero `GpuSampler` hoy sólo acepta logits del host. Es una mejora de `src/sampling/`, que no toqué.
-  **Actualización:** resuelto en D110: `GpuBackend` usa `decodeBatchDevice` y `sampleRequestsDevice`, y los logits ya no pasan por el host.
-- **Estado de la verificación:** con `-DUSE_CUDA=ON` en la RTX 4050, `test_server_gpu` pasa (4 pruebas: mismos tokens greedy que la
-  CPU, reproducible e independiente del lote) y el demo y el benchmark corren en la GPU (E36, E37). Pero `test_gpu_engine` (del
-  motor, no mío) dio 10 de 15 pruebas fallidas cuando lo corrí, a las 03:00 del 2026-12-17, con el motor aún en edición por otra
-  línea de trabajo: el servidor funciona con él en las pruebas del backend, pero los números de la GPU no se deben dar por
-  definitivos hasta que ese test pase. **Actualización:** con el motor terminado, `test_gpu_engine` pasa entero en la RTX 4050.
-
-### D101. El demo y el benchmark: opciones, esperas y la etiqueta preliminar (2026-12-17)
-- **Decisión:** `apps/server_demo.cpp` y `bench/bench_server.cpp` toman `--device`, `--threads`, `--cpu-mode intra|across`, `--tokens`,
-  `--max-batch` (demo), `--clients`, `--seconds`, `--seed` y el muestreo; el demo imprime, con un solo mutex para que ninguna línea
-  se mezcle, el encabezado (modelo, backend, batch, KV), una línea de métricas cada `--metrics-ms` (1000 por defecto: batch activo,
-  cola, terminadas, tokens/s del último intervalo y promedio, p50 y p95 hasta ahora), cada respuesta a medida que llega (cliente,
-  tokens de prompt y generados, tiempos, prompt y texto en una línea) y un resumen con el reparto del tiempo de una petición. `main`
-  espera `--seconds` con `wait_for` sobre una variable de condición (no `sleep`). El benchmark escribe el CSV de `bench_common.h` y,
-  por defecto, antepone `prelim-` al nombre del escenario (`--preliminary 0` lo quita): mientras otras líneas de trabajo comparten la
-  máquina un cuadro de números no debe poder confundirse con el definitivo. 5 corridas y 1 de calentamiento por defecto (una corrida del
-  servidor dura segundos; las demás mediciones usan 10 y 3), y la columna `runs` lo dice.
-- **Alternativas:** `sleep_for` en `main` (la regla del enunciado es no dormir para esperar); medir sólo la mediana sin dispersión.
-- **Qué mide:** el cliente es de ciclo cerrado (envía, espera el future, repite); para 1, 4 y 16 clientes se reparten `max(8, 2 × clientes)`
-  peticiones de 32 tokens. En el escenario de batching los clientes son igual al lote máximo, así el batch se llena.
-
 ### D110. El muestreo de la GPU lee los logits donde el motor los dejó, sin pasar por el host (2026-12-17)
 - **Decisión:** dos puntos de entrada nuevos y el viejo intacto. `GpuEngine::decodeBatchDevice(slots, tokens, count)` hace el mismo paso
   que `decodeBatch` (mismas validaciones y excepciones, mismos kernels en el mismo orden) pero no baja los logits: quedan en
@@ -1484,6 +1489,19 @@ en el momento en que ocurre.
   manda frases de unos 50 bytes sin fusiones, así que el servidor las rechaza todas (correctamente) y el demo sale con 1. La corrida
   válida usa ahora un segundo modelo de ceros con contexto 128; los casos rechazados siguen con el de contexto 4.
 
+### D114. Modos de GPU en `scripts/bench_ours.sh` (2026-12-17)
+- **Decisión:** `--gpu-engine`, `--gpu-sampling`, `--server`, `--gpu-tokenizer`, `--gpu` (los cuatro) y `--all` (cpu_seq, el barrido de
+  hilos y `--gpu`, uno tras otro). Compilan en `build-bench-cuda` (Release, `USE_CUDA=ON`; `BENCH_CUDA_BUILD_DIR`) y escriben un CSV, un
+  log, `environment.txt` y `all.csv` por directorio: `results/ours/gpu_engine/`, `gpu_sampling/`, `server/` y `gpu_tokenizer/`
+  (`BENCH_GPU_OUT_ROOT` cambia la raíz). Cada comando lleva `--runs 10 --warmup 3`, la mediana de 10 corridas o más que pide 6.2
+  (los de muestreo `--runs 30` porque cuestan microsegundos); esperan, como los de CPU, a que el promedio de carga baje de 2,5.
+  `--preliminary` es 0 salvo `BENCH_PRELIMINARY=1`. `--gpu-tokenizer` incluye `reference/bench_hf_tokenizer.py` (el venv
+  `~/venvs/tinyllm`, o `BENCH_PYTHON`) para la comparación con `tokenizers`. `--plan-only` sólo imprime los comandos.
+- **`--smoke`:** una corrida por caso, tamaños mínimos y un corpus de 20 KB, en un directorio temporal que se borra; comprueba que cada
+  comando arranca y escribe su CSV, y no mide nada. Es lo que se corrió acá (no se corrieron las mediciones).
+- **Riesgo:** el entrenamiento de BPE ingenuo en la GPU sobre el corpus entero, 10 corridas más 3 de calentamiento, puede tardar mucho;
+  `bench_tokenizer --case-runs train:768=3` lo baja si hace falta (la columna `runs` queda en el CSV).
+
 ### D115. Correcciones de la revisión de seguridad que tocan el servidor y el muestreo (2026-12-17)
 - **Decisión:** (1) `validate_sampling_params` exige que `temperature` y `top_p` sean finitos además de no negativos y no NaN (el
   servidor ya rechaza por esta función: una temperatura infinita aplana todos los logits y un `top_p` infinito no corta, las dos son un error
@@ -1501,6 +1519,77 @@ en el momento en que ocurre.
   `ckpt.pt` con el estado del optimizador) cargan así. (7) `.gitignore` ignora `scratch*/`. (8) Los NaN del muestreo de GPU: P62.
 - **Por qué:** son los hallazgos de la revisión de seguridad previa al cierre; cada uno tiene su prueba o su comprobación donde aplica
   (`test_server`: rechazos y el backend con slot repetido en los dos modos de CPU; `test_cpu_engine`/`test_sampling`; el resto, a mano).
+
+### D130. Sesión de medición final: cómo se corrió y qué se acordó con la máquina (2026-12-17)
+- **Decisión:** una sola sesión con la máquina ociosa (carga 0,5 a 1,2 al empezar cada grupo; la GPU en 0 %): primero se compiló todo
+  (Release, `build-bench` sin CUDA y `build-bench-cuda` con `-DUSE_CUDA=ON`, las dos que usa `scripts/bench_ours.sh`), después se
+  midió un grupo a la vez con `scripts/bench_ours.sh` sin argumentos (CPU-seq), `--sweep` (hilos 1, 2, 4, 6, 8, 12, 16) y `--gpu`
+  (motor, muestreo, servidor, tokenizador y Hugging Face); luego `scripts/bench_torch.sh` y, al final, los perfiles. Nada se compiló ni
+  se corrió en paralelo con una medición. La carga de cada grupo está en la primera y última línea de su `.log`
+  (`load before` / `load after`); el promedio de 1 minuto que se ve (1,0) es el propio benchmark ocupando un núcleo.
+- **Corridas:** 10 corridas tras 3 de calentamiento en todo salvo lo que el plan de `bench_ours.sh` recorta por tiempo (columna `runs`
+  del CSV): los prefill de 512 a 2048 tokens de los modelos grandes en CPU-seq y CPU-mt de 1 a 4 hilos corren con 3 a 8 corridas y 1 de
+  calentamiento (un prefill de 2048 tokens del 1024 x 12 tarda 130 s en CPU-seq); Hugging Face, 3 corridas en el entrenamiento; el servidor,
+  10 corridas de 1 a 2 s. No hizo falta `--case-runs` en la GPU: el entrenamiento ingenuo de 768 fusiones sobre el corpus entero tarda
+  0,28 s, así que las 10 corridas y las 3 de calentamiento caben.
+- **Tiempo:** de 06:21 a 09:57 el script `bench_ours.sh`: CPU-seq 1 h 57 min, barrido de hilos 1 h 22 min, GPU 17 min (3 h 36 min en total, los prefill de 2048 tokens en CPU son casi todo); PyTorch unos 35 min; perfiles y mediciones adicionales unas 2 h.
+- **Resultados:** `results/ours/{cpu_seq,cpu_mt,gpu_engine,gpu_sampling,server,gpu_tokenizer}/`, `results/torch/`, `results/scoreboard.csv`,
+  `results/profiles/`, `results/environment.txt`. Los CSV preliminares de `results/ours/gpu_prelim/` siguen en su lugar porque
+  `report/build.py` los usa para marcar "preliminar"; las filas finales ganan sobre las preliminares con el mismo escenario, caso y modo.
+- **Lo que se midió fuera del script** (mismo programa y mismas opciones, la máquina ociosa): atención de prefill con N = 1024 (P70), S2 con 16 solicitudes a contexto 2048,
+  el servidor con CPU de 8 hilos entre peticiones y los dos demos de 60 s (`results/ours/server/`), las fases del tokenizador de la GPU (`phases_*.log`), `bench_pair_counting`
+  (`results/ours/cpu_mt/pair_counting.log`), el top-k, el greedy de vocabularios grandes y el barrido de E10 (`results/ours/gpu_sampling/extra_topk_greedy.log`, `e10_sweep.log`) y `compute-sanitizer`
+  (`results/profiles/compute_sanitizer.log`). Las filas que son de un CSV están agregadas a los `all.csv` de su carpeta.
+
+### D131. Cómo se arma el marcador S1 a S7 y qué se compara con qué (2026-12-17)
+- **Decisión:** `scripts/make_scoreboard.py` lee los CSV de la sesión y escribe `results/scoreboard.csv`: una fila por caso, con "nuestro
+  mejor" (el menor tiempo entre CPU-seq, CPU-mt con el mejor número de hilos, GPU ingenua y GPU optimizada), Torch-CPU con ese mismo número de
+  hilos, Torch-GPU eager, Torch-compiled y la razón (mayor que 1 = nuestro motor es más rápido; en S7, tokens/s, es nuestro / Torch).
+- **Composiciones que no son una búsqueda directa:**
+  - S1 y S2 en la GPU: el paso de decode de `bench_gpu_engine` (de punta a punta, sin muestreo) más el kernel de top-p de `bench_sampling`
+    para ese lote; PyTorch incluye el muestreo en cada paso y nuestro motor lo hace sobre los logits donde quedaron (D110). Es una suma de
+    dos medianas, no una corrida de los dos juntos (el muestreo no está dentro del paso que mide `bench_gpu_engine`); la suma sobreestima un poco
+    porque el decode de punta a punta ya incluye bajar los logits, que el muestreo de D110 no baja.
+  - S2 con 16 solicitudes: corrida adicional de `bench_gpu_engine --part batch --batches 16 --batch-context 2048` (paso de 16 solicitudes, ms por
+    paso); el motor de CPU no tiene paso por lotes, así que las columnas de CPU quedan vacías y la comparación con Torch es ms por paso de 16 tokens.
+  - S4: nuestro kernel de atención de prefill (16 cabezas de 64, N consultas y N claves) con eventos contra `scaled_dot_product_attention`
+    con q, K y V ya en la GPU; sin proyecciones de ningún lado. N = 1024 salió de la corrida adicional de P70.
+  - S5: nuestro kernel de top-p con eventos contra la función de muestreo de PyTorch con los logits ya en la GPU; la fila de punta a punta
+    del nuestro (con las copias de los logits) va aparte.
+  - S6: Hugging Face `tokenizers` en la CPU (`results/torch/cuda.csv`, modo `cpu`, 3 corridas) en las columnas de PyTorch.
+  - S7: el servidor con 16 clientes (prompts de 5 a 9 tokens, 32 tokens nuevos por petición, lote continuo) contra el lote estático de 16 de
+    `bench_torch.py`. Como la carga no es la misma, `bench_torch.py` ahora acepta `--s7-prompt` y `--s7-new`: se midió con prompt 8 y 32 tokens
+    nuevos (la carga igualada) y con 64 y 64 (la del marcador de `bench_torch.py`); el marcador trae las dos filas.
+- **Alternativas:** comparar siempre de punta a punta con copias (S4 y S5 quedarían en contra del nuestro por una copia que PyTorch no hace);
+  medir S1 como una sola corrida de motor más muestreo (habría exigido tocar `bench_gpu_engine`, fuera del alcance de la sesión).
+
+### D132. Perfilado en WSL2: qué da cada herramienta y de dónde sale cada número del roofline (2026-12-17)
+- **Decisión:** `scripts/profile_gpu.sh` (capturas) con `scripts/profile_summary.py` y `scripts/profile_nsys_report.py` (tablas y gráficos).
+  - **Nsight Systems** con `--trace=cuda,nvtx`: de nuestro motor, `generate` con una solicitud (modelo entrenado, prompt de 64 tokens, 64 tokens
+    nuevos, top-p) y `server_demo` con 16 clientes; de PyTorch, `reference/profile_torch.py` (el lazo de S7 con los mismos nombres de rango),
+    eager y compilado, lote 1 y 16. En WSL2 no graba los kernels de la GPU (P71): quedan los rangos NVTX y las llamadas de la API de CUDA.
+    Los tiempos de GPU de PyTorch salen de `torch.profiler` (CUPTI, que sí funciona) y los de nuestro motor de `ncu`.
+  - **Nsight Compute** funciona en WSL2 sin cambios de permisos (`ncu --clock-control none`, para que las duraciones sean las reales y no las de
+    reloj base): `generate --device gpu` con 542 tokens de prompt sobre el 1024 x 12 (un prefill y dos pasos de decode), ingenuo y optimizado, y sobre el
+    modelo entrenado. Métricas: duración, bytes de DRAM leídos y escritos, FLOP (`fadd + fmul + 2 ffma`, instrucciones a nivel de hilo),
+    ocupación lograda (`sm__warps_active`), registros, rejilla y bloque.
+  - **Techos** (`results/profiles/roofline_ceilings.csv`): cómputo FP32 = 20 SM x 128 x 2 x 2,557 GHz (mediana del reloj de SM que vio `ncu`) =
+    13,1 TFLOP/s (12,1 con el reloj de 2,355 GHz que declara CUDA); memoria: 192 GB/s de hoja (8001 MHz x 2 x bus de 96 bits / 8, atributos del
+    dispositivo) y 169 GB/s medidos con una copia de 512 MiB de dispositivo a dispositivo (PyTorch, eventos, bytes leídos más escritos). El roofline
+    usa el medido. El reloj máximo que informa `nvidia-smi` (3105 MHz) no se usa: no es el que sostiene la GPU bajo carga.
+- **Gráfico:** `results/profiles/roofline.png` (kernels del 1024 x 12 con al menos 20 us por fase, prefill y decode, ingenuo y optimizado).
+- **Alternativas:** abrir las capturas en Nsight Systems de Windows (la instalada es la 2022.4, más vieja que la 2025.1 de WSL; no se probó) o contar los FLOP
+  y los bytes a mano (6.6 lo pide sólo si `ncu` falla; acá funciona y se usó).
+
+### D133. Lo que se agregó del lado de PyTorch (2026-12-17)
+- **Decisión:** `reference/bench_torch.py` ya cubría `torch.compile(mode="reduce-overhead")` (S1 a S5), `scaled_dot_product_attention` (S4), el prefill y el
+  decode en los tamaños del marcador, el lote estático de 16 (S7) y Hugging Face (S6). Se agregó: (1) S3 con prompts de 32 y 128 (antes sólo 512 y 2048),
+  para igualar los tamaños de 6.2; (2) S7 también compilado (el paso de decode con `torch.compile`; la posición de la caché es un entero que cambia en cada paso,
+  así que se compila una especialización por posición y el calentamiento la paga: `cache_size_limit` sube a 2 x tokens nuevos); (3) `--s7-prompt` y `--s7-new`
+  (D131). `scripts/bench_torch.sh` mide CPU con 1, 2, 4, 6, 8, 12 y 16 hilos (antes sin 6 y 12) para comparar con el mismo N que CPU-mt.
+  `reference/profile_torch.py` es nuevo (D132). El formato del CSV no cambió.
+- **Nota:** el decode compilado de S7 emite "skipping cudagraphs due to mutated inputs" (la caché se escribe en el lugar): `reduce-overhead` no usa grafos de CUDA ahí
+  y el resultado compilado es menos que lo que da en S1 (E57).
 
 ## Problemas
 
@@ -1775,6 +1864,33 @@ en el momento en que ocurre.
   coinciden.
 - **Cómo evitarlo:** nunca poner una espera del procesador entre dos eventos que miden un kernel.
 
+### P50. Un script de edición escribió finales de línea CRLF y una mutación de prueba "no aplicó" (2026-12-17)
+- **Síntoma:** `diff` entre `server.cpp` y su copia mostraba el archivo entero distinto, y un `sed` con `$` al final de la expresión no
+  encontraba nada: la mutación de la prueba de cancelación parecía "sobrevivir" (26 pruebas pasadas) cuando en realidad no se había
+  aplicado.
+- **Causa:** un script de Python corrido en Windows reescribió `server.cpp` y `server.h` con CRLF (`open(...).write` traduce `\n`).
+  Es el mismo problema que P19 en otros archivos.
+- **Solución:** `sed -i 's/\r$//'` sobre mis archivos; los scripts de edición ahora abren con `newline=''` y escriben con
+  `newline='\n'`. Se verificó con `file src/server/* tests/test_server*.cpp` (ninguno con CRLF).
+- **Cómo evitarlo:** después de cualquier edición con Python desde Windows, `file` sobre lo editado; y una mutación que "pasa" se
+  vuelve a comprobar con `diff` antes de creer que la prueba no la ve.
+
+### P51. `kvBytesPerSlot` contaba cosas distintas en la CPU y en la GPU (2026-12-17)
+- **Síntoma:** `gpu->kvBytesPerSlot() == cpu->kvBytesPerSlot()` fallaba en `test_server_gpu` con CUDA.
+- **Causa:** `CpuBackend` devolvía `KvCache::sizeInBytes()` (K, V y la historia de la convolución, 3,02 MiB) y `GpuEngine::kvBytesPerSlot`
+  devuelve sólo K y V (3,00 MiB, la fórmula de D15).
+- **Solución:** `CpuBackend::kvBytesPerSlot` usa `kvCacheBytes(config, capacidad)`: las dos columnas de "memoria de la KV cache" del
+  informe miden lo mismo. La prueba de la CPU comprueba que es menor que `sizeInBytes()`.
+- **Cómo evitarlo:** una cantidad que se compara entre implementaciones se define una vez; la prueba que las compara la encontró.
+
+### P52. Las mediciones del servidor se tomaron con la máquina saturada (2026-12-17)
+- **Síntoma:** `uptime` durante las corridas: load average 66 a 113 en 16 CPU lógicas (otras líneas de trabajo compilando y probando);
+  un prefill de 10 tokens tardó 91 a 112 ms, cuando D30 mide fracciones de milisegundo por paso.
+- **Causa:** varias compilaciones (incluida la de CUDA) y pruebas corriendo a la vez.
+- **Consecuencia:** todos los números de E35 a E39 son preliminares, con las tablas rotuladas `prelim-`. Sirven para la forma de las
+  curvas (flat en CPU secuencial, crece con el batch en GPU), no para el valor absoluto. Hay que repetirlos con la máquina quieta.
+- **Cómo evitarlo:** como en P20, mirar `uptime` y `ps` antes de medir y guardar el load en el registro de la corrida.
+
 ### P30. Un `cudaMalloc` fallido dejaba su error pendiente y el siguiente lanzamiento lo informaba como suyo (2026-12-17)
 - **Síntoma:** `bench_gpu_engine --part batch` con la configuración 1024 x 12 y 64 solicitudes imprimía "batch 64 skipped,
   cudaMalloc: out of memory" (bien) y la corrida siguiente moría con `error: kernel launch: out of memory` en el primer
@@ -1870,51 +1986,6 @@ en el momento en que ocurre.
   `wsl -- bash <archivo>`, y las salidas que hay que conservar se escriben en una carpeta del proyecto o de trabajo, no en `/tmp`.
 - **Cómo evitarlo:** no poner `$` en la línea de comandos de `wsl`.
 
-### P50. Un script de edición escribió finales de línea CRLF y una mutación de prueba "no aplicó" (2026-12-17)
-- **Síntoma:** `diff` entre `server.cpp` y su copia mostraba el archivo entero distinto, y un `sed` con `$` al final de la expresión no
-  encontraba nada: la mutación de la prueba de cancelación parecía "sobrevivir" (26 pruebas pasadas) cuando en realidad no se había
-  aplicado.
-- **Causa:** un script de Python corrido en Windows reescribió `server.cpp` y `server.h` con CRLF (`open(...).write` traduce `\n`).
-  Es el mismo problema que P19 en otros archivos.
-- **Solución:** `sed -i 's/\r$//'` sobre mis archivos; los scripts de edición ahora abren con `newline=''` y escriben con
-  `newline='\n'`. Se verificó con `file src/server/* tests/test_server*.cpp` (ninguno con CRLF).
-- **Cómo evitarlo:** después de cualquier edición con Python desde Windows, `file` sobre lo editado; y una mutación que "pasa" se
-  vuelve a comprobar con `diff` antes de creer que la prueba no la ve.
-
-### P51. `kvBytesPerSlot` contaba cosas distintas en la CPU y en la GPU (2026-12-17)
-- **Síntoma:** `gpu->kvBytesPerSlot() == cpu->kvBytesPerSlot()` fallaba en `test_server_gpu` con CUDA.
-- **Causa:** `CpuBackend` devolvía `KvCache::sizeInBytes()` (K, V y la historia de la convolución, 3,02 MiB) y `GpuEngine::kvBytesPerSlot`
-  devuelve sólo K y V (3,00 MiB, la fórmula de D15).
-- **Solución:** `CpuBackend::kvBytesPerSlot` usa `kvCacheBytes(config, capacidad)`: las dos columnas de "memoria de la KV cache" del
-  informe miden lo mismo. La prueba de la CPU comprueba que es menor que `sizeInBytes()`.
-- **Cómo evitarlo:** una cantidad que se compara entre implementaciones se define una vez; la prueba que las compara la encontró.
-
-### P52. Las mediciones del servidor se tomaron con la máquina saturada (2026-12-17)
-- **Síntoma:** `uptime` durante las corridas: load average 66 a 113 en 16 CPU lógicas (otras líneas de trabajo compilando y probando);
-  un prefill de 10 tokens tardó 91 a 112 ms, cuando D30 mide fracciones de milisegundo por paso.
-- **Causa:** varias compilaciones (incluida la de CUDA) y pruebas corriendo a la vez.
-- **Consecuencia:** todos los números de E35 a E39 son preliminares, con las tablas rotuladas `prelim-`. Sirven para la forma de las
-  curvas (flat en CPU secuencial, crece con el batch en GPU), no para el valor absoluto. Hay que repetirlos con la máquina quieta.
-- **Cómo evitarlo:** como en P20, mirar `uptime` y `ps` antes de medir y guardar el load en el registro de la corrida.
-
-### P62. Logits NaN en el muestreo de GPU: escritura fuera de la memoria compartida, empates inconsistentes y un token inválido (2026-12-17)
-- **Síntoma:** (revisión de seguridad) con una fila de logits todos NaN y `top_k = 5`, `select_top_k` escribía `p[INT_MAX]` (corrupción
-  silenciosa de memoria compartida) y devolvía el token 2147483647; con varias claves NaN, el orden `Naive` daba peligros de `racecheck` (las
-  líneas del ordenamiento por enumeración) y un token distinto en cada corrida. En el servidor, una sola fila así hacía fallar todo el lote.
-- **Causa:** `comes_first` con una clave NaN es falso en las dos direcciones, así que ningún elemento "viene antes" de otro: el orden de
-  enumeración asigna el mismo puesto a dos elementos y se pisan; y el bloque de selección marca lo ya elegido con NaN y toma como "mejor"
-  el índice `INT_MAX` cuando todo el resto es NaN, sin comprobar. La CPU no tiene el problema de memoria (no hay memoria compartida) pero tampoco
-  da un resultado con sentido: la fila entera de NaN contamina la suma y el sorteo cae al último puesto con peso (token `vocab - 1`, y 12 en una
-  fila con tres NaN en mi prueba); no hay un comportamiento de la CPU que igualar, sólo uno que no rompe nada.
-- **Solución:** (a) `softmax_stats` guarda `-INFINITY` donde el logit escalado es NaN, así que las claves son un orden total; (b)
-  `select_top_k` no escribe cuando el mejor índice es `INT_MAX`; (c) `GpuSampler::download` comprueba que cada token está en `[0, vocab)`
-  y lanza `std::runtime_error` si no; (d) pruebas con filas todo NaN, con tres NaN, con `+inf`, todo `-inf` y normales, `Naive` y `Optimized`, `top_k` 0, 1, 5,
-  32 (selección) y 33, 40 (orden completo), dos corridas iguales entre sí, el token nunca en una posición NaN si hay otra con peso, y las filas
-  normales con el token de la CPU, y el lote con una fila NaN: las otras filas igual que la CPU. `racecheck` sobre `test_gpu_sampling`: sin peligros.
-  Un NaN pasa a ser un logit que nunca sale mientras otro token tenga peso; una fila sin ningún logit utilizable contesta un token del vocabulario, siempre el mismo.
-- **Cómo evitarlo:** cualquier clave que entre a una ordenación o a una selección tiene que ser un orden total: sanear en la entrada, no
-  en cada comparación; y todo índice que sale de un `argmax` de bloque se comprueba contra su centinela antes de indexar.
-
 ### P60. Las pruebas de GPU emuladas tardaban de 10 a 12 minutos cuando la máquina estaba cargada (2026-12-17)
 - **Síntoma:** `test_gpu_engine` sin CUDA tardó 705 s la primera vez que lo corrí y no terminaba en 15 minutos con dos copias a la vez;
   con la máquina quieta, la misma prueba, ya recortada, 106 s. `uptime` mostraba un promedio de carga de 130 a 180 en 16 CPU lógicas
@@ -1936,6 +2007,78 @@ en el momento en que ocurre.
   190.000 rechazos en un segundo (arreglado con la espera de D115).
 - **Solución:** un segundo modelo de ceros con contexto 128 para las corridas que deben salir bien; los casos de error siguen con el de contexto 4.
 - **Cómo evitarlo:** una comprobación de "sale con 0" tiene que decir qué entrada necesita; y un cliente de prueba de carga que reintenta debe esperar.
+
+### P62. Logits NaN en el muestreo de GPU: escritura fuera de la memoria compartida, empates inconsistentes y un token inválido (2026-12-17)
+- **Síntoma:** (revisión de seguridad) con una fila de logits todos NaN y `top_k = 5`, `select_top_k` escribía `p[INT_MAX]` (corrupción
+  silenciosa de memoria compartida) y devolvía el token 2147483647; con varias claves NaN, el orden `Naive` daba peligros de `racecheck` (las
+  líneas del ordenamiento por enumeración) y un token distinto en cada corrida. En el servidor, una sola fila así hacía fallar todo el lote.
+- **Causa:** `comes_first` con una clave NaN es falso en las dos direcciones, así que ningún elemento "viene antes" de otro: el orden de
+  enumeración asigna el mismo puesto a dos elementos y se pisan; y el bloque de selección marca lo ya elegido con NaN y toma como "mejor"
+  el índice `INT_MAX` cuando todo el resto es NaN, sin comprobar. La CPU no tiene el problema de memoria (no hay memoria compartida) pero tampoco
+  da un resultado con sentido: la fila entera de NaN contamina la suma y el sorteo cae al último puesto con peso (token `vocab - 1`, y 12 en una
+  fila con tres NaN en mi prueba); no hay un comportamiento de la CPU que igualar, sólo uno que no rompe nada.
+- **Solución:** (a) `softmax_stats` guarda `-INFINITY` donde el logit escalado es NaN, así que las claves son un orden total; (b)
+  `select_top_k` no escribe cuando el mejor índice es `INT_MAX`; (c) `GpuSampler::download` comprueba que cada token está en `[0, vocab)`
+  y lanza `std::runtime_error` si no; (d) pruebas con filas todo NaN, con tres NaN, con `+inf`, todo `-inf` y normales, `Naive` y `Optimized`, `top_k` 0, 1, 5,
+  32 (selección) y 33, 40 (orden completo), dos corridas iguales entre sí, el token nunca en una posición NaN si hay otra con peso, y las filas
+  normales con el token de la CPU, y el lote con una fila NaN: las otras filas igual que la CPU. `racecheck` sobre `test_gpu_sampling`: sin peligros.
+  Un NaN pasa a ser un logit que nunca sale mientras otro token tenga peso; una fila sin ningún logit utilizable contesta un token del vocabulario, siempre el mismo.
+- **Cómo evitarlo:** cualquier clave que entre a una ordenación o a una selección tiene que ser un orden total: sanear en la entrada, no
+  en cada comparación; y todo índice que sale de un `argmax` de bloque se comprueba contra su centinela antes de indexar.
+
+### P70. La lista de atención de prefill de `bench_gpu_engine` no tenía N = 1024 (2026-12-17)
+- **Síntoma:** al armar S4 (N de 512 a 2048) el CSV de `kernels` tenía 512 y 2048 pero no 1024; `make_scoreboard.py` falló con `KeyError` en
+  `attention_prefill queries 1024, heads 16x64, context 1024, window 0`.
+- **Causa:** la lista `{32, 128, 256, 512, 2048}` de las formas de `attention_prefill` en `bench/bench_gpu_engine.cpp`.
+- **Solución:** se agregó 1024 a la lista (una línea del benchmark, no del motor), se recompiló `bench_gpu_engine` y se corrió una vez
+  `--part kernels --ops attention_prefill` con las mismas opciones de la sesión (carga 0,9); las 20 filas de N = 1024 se agregaron a
+  `results/ours/gpu_engine/kernels.csv` y `all.csv`. Las demás filas no se repitieron.
+- **Cómo evitarlo:** contrastar las formas de un benchmark con los tamaños que pide el escenario (S4) antes de la sesión de medición.
+
+### P71. Nsight Systems en WSL2 no graba los kernels de la GPU (2026-12-17)
+- **Síntoma:** `nsys stats --report cuda_gpu_kern_sum` dice "SKIPPED: ... does not contain CUDA kernel data" en todas las capturas, con
+  `--trace=cuda,nvtx`, con `--cuda-event-trace=false` y con `--cuda-graph-trace=node`; el `.sqlite` no tiene las tablas `CUPTI_ACTIVITY_KIND_KERNEL` ni
+  `_MEMCPY`; sí tiene `NVTX_EVENTS` y `CUPTI_ACTIVITY_KIND_RUNTIME` (llamadas de la API).
+- **Causa:** Nsight Systems 2025.1.3 con el controlador 576.80 bajo WSL2 sólo captura el lado de la CPU de CUDA. `torch.profiler` (CUPTI) y `ncu` sí ven la GPU.
+  La versión de Nsight Systems de Windows es la 2022.4 (más vieja; no se probó con las capturas de WSL).
+- **Solución:** los rangos NVTX y las llamadas de la API salen de `nsys`; el tiempo de GPU de PyTorch, de `torch.profiler` (`--chrome-trace` de
+  `reference/profile_torch.py`); el de nuestro motor, de la suma de las duraciones de `ncu` (`ncu_metrics.csv`). El gráfico de línea de tiempo muestra
+  rangos NVTX, lanzamientos, copias y sincronizaciones de la CPU; no hay carril de GPU para nuestro motor. Esto es una limitación, no un defecto del proyecto.
+- **Cómo evitarlo:** en una sesión con Linux nativo o Colab el mismo `scripts/profile_gpu.sh` debería grabar los kernels.
+
+### P72. `UnboundLocalError: cannot access local variable 'torch'` en el S7 compilado (2026-12-17)
+- **Síntoma:** `bench_torch.py --only S7` terminaba con el error en `torch.randint`, justo después de los S3 que sí corrían.
+- **Causa:** `import torch._dynamo` dentro de `serving_scenario` hace que `torch` sea una variable local de toda la función.
+- **Solución:** `import torch._dynamo as dynamo` (mismo cambio en `profile_torch.py`). Se encontró con una corrida corta de prueba (1 corrida, 1 de calentamiento) antes de la sesión larga.
+- **Cómo evitarlo:** probar con `--runs 1 --warmup 1` cada cambio de un script de medición antes de lanzarlo completo.
+
+### P73. Una medición se lanzó con el promedio de carga alto después de una corrida de 16 hilos (2026-12-17)
+- **Síntoma:** el primer S7 igualado de PyTorch (GPU) se corrió con `load average` de 11,9 (la corrida de PyTorch en CPU con 16 hilos acababa de terminar) y dio
+  mínimo y máximo muy separados (4796 a 5430 tokens/s eager). También: en `scripts/bench_torch.sh` la corrida de 16 hilos empieza con carga 2,4 (el
+  promedio de 1 minuto de la de 12 hilos), por debajo del umbral de 2,5 del script pero por encima de 1,5.
+- **Causa:** el umbral del script es 2,5 y el PyTorch de CPU con muchos hilos deja un promedio de 1 minuto alto durante un par de minutos.
+- **Solución:** se descartó y se repitió esperando carga menor que 1,2 (`wait_quiet` de los scripts de perfil y de las corridas manuales). Las filas de 16 hilos de
+  PyTorch CPU se citan como inestables (E2, E58) en cualquier caso.
+- **Cómo evitarlo:** los scripts de medición nuevos esperan carga < 1,2; el de `bench_ours.sh` y `bench_torch.sh` conservan 2,5 (para no cambiar la sesión a medias).
+
+### P74. Cuatro tropiezos de herramientas al lanzar scripts en WSL desde Windows (2026-12-17)
+- **Síntomas y causas:** (a) `wsl -e bash -c '... <<"EOF" ... $(date) ...'` creó el script en `/tmp` pero uno no se creó (comillas dentro de comillas): el comando
+  contestó "started" y el archivo no estaba; (b) `pkill -f meas_san.sh` mató también el `bash -c` que lo ejecutaba porque su línea de comandos contiene el nombre; (c) el filtro
+  `grep -i error` de la salida de `compute-sanitizer` dejó pasar "max error 0" de las pruebas y `head -5` cerró la tubería (exit 141, SIGPIPE); (d) dos compilaciones del mismo
+  objetivo lanzadas a la vez chocaron (`gmake ... failed`) y dejaron sin compilar `test_gpu_engine` y `test_gpu_bpe`.
+- **Solución:** escribir los scripts con la herramienta de archivos y copiarlos, matar por PID, filtrar por `ERROR SUMMARY|RACECHECK SUMMARY|tests, N failed`,
+  una sola compilación a la vez. Ver también P42.
+
+### P75. El gráfico de línea de tiempo del servidor no terminaba (2026-12-17)
+- **Síntoma:** `profile_nsys_report.py` tardaba más de 8 minutos en `ours_b16` (6 s de servidor: 427 mil lanzamientos, 12 mil sincronizaciones).
+- **Causa:** una llamada a `broken_barh` por evento y una ventana de 6 s; además la ventana de "toda la captura" incluía la carga del modelo, que no es parte de la solicitud.
+- **Solución:** la ventana va del primer `prefill` al último `decode` o `sample`, y las capturas de más de 200 ms muestran 100 ms del medio y un recorte de 8 ms.
+
+### P76. Los CSV nuevos de `results/` rompían el cargador de `report/build.py` (2026-12-17)
+- **Síntoma:** (previsto antes de generar el informe, comprobado con una simulación del cargador) `load_results()` lee todo `results/**/*.csv` y espera las columnas `scenario`, `case`, `mode`; `results/scoreboard.csv`
+  y los CSV de `results/profiles/` (métricas de `ncu`, resúmenes de `nsys`) tienen otras columnas: `KeyError`.
+- **Solución:** una línea en `report/build.py`: se saltan `training`, `profiles` y `scoreboard.csv`. Con eso el cargador lee 2666 filas de la sesión final sin errores (comprobación con las mismas reglas del cargador, sin generar el informe).
+- **Cómo evitarlo:** un CSV de otro formato va a una carpeta que el cargador ya excluye, o el cargador filtra por nombre desde el principio.
 
 ## Experimentos realizados
 
@@ -2051,6 +2194,7 @@ en el momento en que ocurre.
 - **Qué se cambió después:** el tamaño mínimo de franja (D28) y de 262144 tokens en el tokenizador (D36).
 - **Pendiente:** repetir con la máquina libre y las 10 corridas (`scripts/bench_ours.sh --sweep`); medir el ancho de banda
   de lectura de un solo programa para dar el techo de decode en GB/s.
+- **Medición final (2026-12-17, `results/ours/cpu_mt/all.csv`, 10 corridas, carga 1 al empezar; hilos 1/2/4/6/8/12/16):** entrenado, prefill de 256 tokens 408 / 218 / 119 / 92 / 96 / 79 / 77 ms (5,3 veces con 16); prefill de 32: 49,5 / 26,9 / 18,4 / 14,6 / 14,6 / 14,0 / 12,2; decode ctx 32: 1,75 / 1,86 / 1,67 / 2,55 / 2,15 / 2,04 / 2,04 ms (sin mejora, como se esperaba; el valor de 12 hilos de la serie preliminar no se repitió). 1024 x 12: prefill de 512 30582 / 15630 / 7987 / 5788 / 4943 / 4037 / 4114 ms (7,6 veces con 12); decode ctx 2048 73,8 / 41,3 / 23,3 / 20,1 / 26,5 / 25,0 / 27,0 ms: 609 MB en 73,8 ms son 8,3 GB/s con 1 hilo y 30 GB/s con 6 (el mejor); desde 8 hilos empeora (el i7 tiene 6 núcleos rápidos con 2 hilos cada uno y 4 eficientes). Tokenizador, entrenamiento de 768 fusiones: 2901 / 2311 / 1578 / 1699 / 1846 / 1926 / 1993 ms (1,84 veces con 4 hilos); codificación 1,83 / 2,01 / 3,36 / 3,48 / 3,43 / 3,35 / 3,21 M tokens/s. La hipótesis (límite de memoria, techo cerca de 6 hilos) se confirma; el techo de lectura de la CPU no se midió con un programa aparte.
 
 ### E4. ¿Qué diseño cuenta los pares más rápido? (2026-12-17)
 - **Pregunta:** el ejemplo 61 del curso compara mutex, atómicos y tablas privadas con 32 bins. Nuestra tabla tiene un
@@ -2085,6 +2229,7 @@ en el momento en que ocurre.
 - **Qué se haría para ir más lejos:** restringir la suma y el cero a las filas realmente usadas de la tabla (en la ronda k
   sólo hay 256 + k identificadores); no se hizo porque cambiaría también la versión secuencial y la línea base dejaría de
   ser la que usan la GPU y PyTorch.
+- **Medición final (2026-12-17, `results/ours/cpu_mt/pair_counting.log`, 10 corridas, 3 de calentamiento, carga 1):** estado inicial (secuencial 5,06 ms): atómicos 26,6 / 23,7 / 18,8 / 17,2 ms con 2, 4, 8, 16 hilos; privadas con suma en 1 hilo 4,07 / 3,77 / 4,65 / 7,29; suma por rangos 3,20 / 2,20 / 2,57 / 3,66; suma y mejor par juntos 3,03 / 1,89 / 2,28 / 3,40. Estado de 700 fusiones (secuencial 2,18): atómicos 3,85 / 2,24 / 2,19 / 2,26; privadas con suma en 1 hilo 2,43 / 2,91 / 4,83 / 7,81; suma por rangos 1,62 / 1,29 / 1,51 / 1,47; juntos 1,36 / 1,00 / 1,85 / 3,98. El mejor punto sigue siendo 4 hilos con la suma y el mejor par juntos: 2,7 veces el secuencial al inicio y 2,2 veces en 700 fusiones (preliminar: 2,3 y 1,8).
 
 ### E5. ¿Vale la pena paralelizar la atención? (2026-12-17)
 - **Pregunta:** ¿cuánto pesa la atención en un paso de decode y en un prefill, y cuánto se gana al repartirla por
@@ -2119,6 +2264,7 @@ en el momento en que ocurre.
   2,8 a 4 veces. Se implementó y se
   usa sólo cuando una capa tiene al menos 1.048.576 multiplicaciones-sumas (D30). Las cifras de (a) para el modelo grande se
   midieron con carga de otros programas; la proporción importa, no el valor absoluto.
+- **Medición final (2026-12-17):** este experimento usó un programa de prueba que no forma parte de `bench_ours.sh`, así que no se repitió aparte. Lo que sí confirman las mediciones finales: con el modelo entrenado el decode no mejora con hilos (1,75 a 2,15 ms de 1 a 8 hilos, E3) y con el 1024 x 12 el decode de contexto 2048 baja de 73,8 a 20,1 ms con 6 hilos (3,7 veces); parte de esa mejora es la atención repartida por (fila, cabeza) de D30, que E5 midió.
 
 ### E6. ¿Cuántos tokens por franja en el tokenizador? (2026-12-17)
 - **Pregunta:** la primera versión usaba franjas de al menos 16384 tokens. ¿Es un buen valor con 4, 8 y 16 hilos?
@@ -2141,6 +2287,7 @@ en el momento en que ocurre.
   entrenamiento con 8 y 16 hilos entre los valores que no dañan la codificación); 2^19 mejora un poco el entrenamiento pero
   deja de repartir bien la codificación (menos de 3 franjas en las pasadas tardías). Quedó en 2^18 (D36). Ni con el mejor valor se
   pasa de 2 veces sobre CPU-seq en el entrenamiento con 4 hilos (1,66 s contra unos 3,2 s) ni de 1,7 en la codificación.
+- **Medición final (2026-12-17, `results/ours/cpu_mt/all.csv`, franja de 2^18 tokens, 10 corridas):** entrenamiento de 768 fusiones 2901 ms (1 hilo), 1578 (4), 1846 (8), 1993 (16): con la franja mayor el entrenamiento ya no empeora de 4 a 16 hilos tanto como con 2^14 (preliminar: 3537 ms con 16 hilos y 2^14) pero sube un 26 % de 4 a 16; codificación del corpus 3,36 M tokens/s con 4 hilos y 3,21 con 16 (1,83 con 1). Se confirma 2^18 como valor que no pierde; la ganancia máxima sobre CPU-seq es 1,84 veces en el entrenamiento y 1,9 en la codificación, como se estimó.
 
 ### E10. ¿Cuántas veces la GPU elige otro token que la CPU con los mismos logits y el mismo número? (2026-12-17)
 - **Pregunta:** D43 acepta que otro orden de sumas cambie el token cuando el sorteo cae cerca de un límite
@@ -2157,6 +2304,7 @@ en el momento en que ocurre.
   versiones ingenua y optimizada difieren casi igual (se suman casi igual de mal en otro orden). Todas las diferencias
   caen a menos de la tolerancia declarada de un límite del sorteo o del corte top-p, que es lo que el test
   exige. Con 20000 filas (lo que corre el test) hay 0 con vocabulario 1024 y 3 con 4096.
+- **Medición final (2026-12-17, `results/ours/gpu_sampling/e10_sweep.log`, `TINYLLM_SWEEP_ROWS=200000 test_gpu_sampling`):** optimizada: vocabulario 10 y 100: 0 filas distintas de 200000; 1024: 4; 4096: 28; filas no explicadas por la tolerancia: 0 en todas. Igual que la serie preliminar (4 y 27/28).
 
 ### E11. Ingenuo contra optimizado, paso por paso (2026-12-17)
 - **Pregunta:** ¿qué paso del muestreo cuesta, y cuánto gana cada optimización?
@@ -2186,6 +2334,7 @@ en el momento en que ocurre.
   veces menos). Los tests pasaron igual antes y después.
 - **Por qué sirve la comparación:** el ingenuo y el optimizado dan los mismos tokens (los mismos tests); lo que
   cambia es el tiempo.
+- **Medición final (2026-12-17, `results/ours/gpu_sampling/steps.csv`, 30 corridas, carga 1):** ms ingenuo / optimizado, vocabulario 1024 lote 1, 1024 lote 64, 4096 lote 1, 4096 lote 64. Orden: 0,0520 / 0,0194; 0,1422 / 0,0430; 0,7506 / 0,0635; 2,169 / 0,1926. Fusionado: 0,0757 / 0,0215; 0,1679 / 0,0502; 1,0735 / 0,0727; 2,505 / 0,2181 (3,5 veces con 1024 y 15 veces con 4096 contra 3,4 y 12 a 15). Sorteo: 0,0123 / 0,0048 y 0,0358 / 0,0070. Argmax, softmax y scan siguen en el piso de 4 a 8 us. Se confirma que el orden manda (85,7 a 90,2 % del fusionado optimizado).
 
 ### E12. ¿Desde qué tamaño le gana la GPU a la CPU, contando las copias? (2026-12-17)
 - **Pregunta:** la sección 6.2 pide el tiempo del kernel y el de punta a punta, y el cruce con la CPU. ¿Cuándo
@@ -2212,6 +2361,7 @@ en el momento en que ocurre.
   (0,0215 contra 0,0318 ms con lote 1); si hay que copiarlos, desde 4 filas contra un hilo y 16 contra ocho hilos, y
   no con un lote de 1.
   Las cifras finales se miden con la máquina quieta.
+- **Medición final (2026-12-17, `results/ours/gpu_sampling/topp_*.csv` y `cpu_seq/sampling.csv`, vocabulario 1024, ms):** lote 1: CPU-seq 0,0232, GPU kernel 0,0205, de punta a punta 0,0764; lote 64: CPU-seq 2,709, kernel 0,0492 (55 veces), de punta a punta 0,1561 (17 veces). La columna de CPU con 8 hilos no se repitió (no está en el barrido de hilos). Con los logits ya en la GPU el muestreo conviene siempre (0,0205 contra 0,0232 ms con lote 1); de punta a punta pierde con lote 1 y gana desde lote 4 o 16 contra un hilo.
 
 ### E13. ¿Hasta qué `k` conviene seleccionar en vez de ordenar? (2026-12-17)
 - **Pregunta:** la selección de los `k` mejores cuesta `k` rondas; el orden completo, un tiempo fijo. ¿Dónde se cruzan?
@@ -2221,6 +2371,7 @@ en el momento en que ocurre.
   32: 0,0171 / 0,0389; 33 (orden completo): 0,0225 / 0,0521; 40 y 64 (orden completo): 0,0215 / 0,0510 y 0,0215 / 0,0512.
 - **Lectura:** la selección sube 0,0003 ms por ronda y el orden completo cuesta 0,0215 ms con lote 1 sin importar `k`: se
   cruzan cerca de `k = 48`. Con `k = 32` la selección ya ahorra un 24 % del kernel; D46 deja el umbral en 32.
+- **Medición final (2026-12-17, `results/ours/gpu_sampling/extra_topk_greedy.log`, 30 corridas):** kernel, ms lote 1 / lote 64: k = 1 0,0080 / 0,0112; 8 0,0116 / 0,0174; 16 0,0123 / 0,0246; 24 0,0143 / 0,0317; 32 0,0178 / 0,0399; 33 (orden completo) 0,0224 / 0,0520; 40 y 64: 0,0225 / 0,0509 y 0,0225 / 0,0520. La selección sube unos 0,0003 ms por ronda y el orden completo cuesta 0,0225 ms: cruce cerca de k = 48 como antes; con k = 32 ahorra 21 % (lote 1) y 23 % (lote 64). D46 queda en 32.
 
 ### E14. Greedy con vocabulario grande y qué pesa más: el kernel o las copias (2026-12-17)
 - **Pregunta:** el greedy es una sola reducción. ¿Vale la pena en la GPU con logits en la CPU, y con un vocabulario de
@@ -2242,6 +2393,109 @@ en el momento en que ocurre.
   al principio, una sola de 16 bytes por fila después (`RowConfig`). La ganancia no se midió aislada (el equipo cambió
   de carga entre una medición y otra: 0,24 ms antes y 0,177 ms después para 1024, lote 1); se espera que sea de unas pocas
   decenas de microsegundos por copia evitada.
+- **Medición final (2026-12-17, `results/ours/gpu_sampling/extra_topk_greedy.log`, 30 corridas):** ms cpu-seq / kernel GPU / GPU de punta a punta: 1024 lote 1 0,0008 / 0,0051 / 0,0642; lote 64 0,0506 / 0,0051 / 0,0846; 16384 lote 1 0,0128 / 0,0061 / 0,0706; lote 64 0,8271 / 0,0092 / 0,4143; 65536 lote 1 0,0513 / 0,0102 / 0,0818; lote 64 3,319 / 0,0236 / 1,455. La conclusión no cambia: de punta a punta sólo gana la GPU contra un hilo con lote 64 y 16384 o más. La columna de 8 hilos no se repitió.
+
+### E35. ¿Cuánto cuesta actualizar las métricas con atómicos y con un mutex? (2026-12-17, preliminar)
+- **Pregunta:** el enunciado (6.2, punto 6) pide el costo de actualizar métricas con atómicos contra un mutex con 1, 4 y 16 hilos.
+- **Diseño:** `bench_server --only metrics`: cada hilo hace 1.000.000 de actualizaciones de dos contadores (un paso y los tokens
+  del lote, lo que hace el planificador por paso) sobre el mismo conjunto de contadores; se mide el tiempo de reloj desde que se
+  suelta la compuerta (`shared_future`) hasta el último `join`, dividido por todas las actualizaciones. Tres variantes: `fetch_add`
+  con el orden por defecto (`seq_cst`, como el servidor), `memory_order_relaxed`, y `lock_guard` sobre un `std::mutex`
+  (`06_mutexes/example_32.cpp`). Al final se comprueba que no se perdió ninguna actualización. Mediana de 5 corridas.
+- **Resultado (ns por actualización, todos los hilos):**
+
+  | variante | 1 hilo | 4 hilos | 16 hilos |
+  |---|---|---|---|
+  | atómico seq_cst | 36,7 | 29,3 | 27,2 |
+  | atómico relaxed | 27,1 | 20,6 | 32,0 |
+  | mutex | 67,2 | 39,4 | 56,8 |
+
+- **Lectura:** el mutex cuesta entre 1,3 y 2,5 veces lo que un atómico en las tres filas; el orden de memoria (seq_cst contra relaxed)
+  no se distingue del ruido (con 16 hilos relaxed salió más lento). Con la máquina saturada (P52) no se interpreta el cambio entre
+  1, 4 y 16 hilos (el tiempo por actualización baja de 1 a 4 hilos, lo que un contador compartido no debería hacer: es el arranque
+  del primer núcleo y la carga), sólo la relación atómico < mutex. Es 30 a 70 ns en todos los casos: el planificador actualiza
+  los contadores una vez por paso de decode (milisegundos o más, no medido aparte), unas 10 partes por millón o menos. La razón de usar atómicos no es esa
+  diferencia sino que el informe en vivo lee sin tomar un lock que el planificador necesita.
+- **Pendiente:** repetir con la máquina quieta.
+- **Medición final (2026-12-17, `results/ours/server/metrics.csv`, 10 corridas, carga 1,0 al empezar; ns por actualización, todos los hilos; 1 / 4 / 16 hilos):** atómico seq_cst 7,9 / 19,4 / 26,2; atómico relaxed 7,4 / 26,5 / 31,0; mutex 11,0 / 36,1 / 56,3. El mutex cuesta 1,4 a 1,5 (1 hilo), 1,4 a 1,9 (4) y 1,8 a 2,1 veces (16) lo que un atómico; seq_cst y relaxed siguen sin distinguirse del ruido (relaxed es más lento con 4 y 16 hilos). Con la máquina quieta el tiempo por actualización sube con los hilos (7,9 a 26,2 ns), que es lo esperado de un contador compartido, y la relación atómico < mutex se mantiene. Son 8 a 56 ns por actualización, del orden de una parte en 10 000 de un paso de decode (0,5 ms).
+
+### E36. Concurrencia: rendimiento y latencia con 1, 4 y 16 clientes (2026-12-17, preliminar)
+- **Diseño:** `bench_server --only concurrency`, modelo entrenado, batch máximo 16, 32 tokens por petición, muestreo con temperatura 0,8
+  y top-k 40, ciclo cerrado; 8, 8 y 32 peticiones por corrida para 1, 4 y 16 clientes. Mediana de 3 corridas tras 1 de calentamiento.
+  Latencia = de `submit` a la promesa cumplida. Máquina saturada (P52).
+- **Resultado:**
+
+  | backend | clientes | tokens/s | p50 (ms) | p95 (ms) | batch medio |
+  |---|---|---|---|---|---|
+  | CPU secuencial | 1 | 67,4 | 490 | 640 | 1,0 |
+  | CPU secuencial | 4 | 62,4 | 2048 | 2179 | 3,9 |
+  | CPU secuencial | 16 | 64,3 | 7952 | 8559 | 15,5 |
+  | CPU, 8 hilos entre peticiones | 1 | 67,3 | 476 | 526 | 1,0 |
+  | CPU, 8 hilos entre peticiones | 4 | 152,5 | 839 | 1143 | 3,9 |
+  | CPU, 8 hilos entre peticiones | 16 | 335,8 | 1503 | 1622 | 15,5 |
+  | GPU (RTX 4050) | 1 | 214,9 | 134 | 201 | 1,0 |
+  | GPU (RTX 4050) | 4 | 790,0 | 157 | 167 | 4,0 |
+  | GPU (RTX 4050) | 16 | 3287,8 | 152 | 159 | 15,5 |
+
+- **Lectura:** sin paralelismo en el cálculo (CPU secuencial) agregar clientes no agrega tokens por segundo: los 16 clientes reparten
+  el mismo rendimiento y la latencia crece en proporción (p50 de 490 a 7952 ms, 16 veces). Con la GPU y con la CPU repartida entre
+  peticiones el rendimiento crece con los clientes y la latencia se mantiene (GPU: p50 de 134 a 152 ms con 16 veces más clientes),
+  porque un paso de decode sirve a todo el batch. S7 (16 clientes): 3288 tokens/s en la GPU, 336 en la CPU de 8 hilos, 64 en la CPU
+  secuencial. Falta la comparación con `bench_torch.py` (no la corrí). El batch medio de 15,5 (no 16) es el arranque y el final de
+  cada corrida, cuando todavía no hay 16 peticiones en vuelo.
+- **Cuidado:** la GPU se midió con un `GpuEngine` cuyo propio test tenía fallas (D100); y la máquina estaba saturada.
+- **Medición final (2026-12-17, `results/ours/server/concurrency_*.csv`, 10 corridas, 32 tokens por petición, batch máximo 16; tokens/s, p50 y p95 en ms, para 1 / 4 / 16 clientes):** CPU secuencial 444 / 449 / 440 tokens/s, p50 73 / 285 / 1157, p95 78 / 294 / 1195; CPU con 8 hilos entre peticiones 446 / 1344 / 2153 tokens/s, p50 72 / 95 / 235, p95 77 / 102 / 249; GPU 1737 / 6545 / 14485 tokens/s, p50 18,6 / 19,2 / 34,9, p95 22,3 / 21,1 / 38,6. S7 (16 clientes): 14485 tokens/s en la GPU (4,4 veces más que en la serie saturada), 2153 en la CPU de 8 hilos y 440 en la CPU secuencial. La conclusión se mantiene: la CPU secuencial no escala (latencia proporcional a los clientes: 73 a 1157 ms), la GPU y la CPU repartida sí. La comparación con `bench_torch.py` está en E55 (2,56 veces).
+
+### E37. Batching: tokens por segundo con batch máximo 1, 4, 16 y 64, y la memoria de la KV cache (2026-12-17, preliminar)
+- **Diseño:** `bench_server --only batching`: tantos clientes como el batch máximo (para llenarlo), 32 tokens por petición,
+  `max(8, 2 × batch)` peticiones por corrida, mediana de 3 corridas. La memoria es `numSlots × kvBytesPerSlot` (K y V,
+  `kvCacheBytes` de D15), el modelo entrenado: 6 capas, d_model 256, contexto 256.
+- **Resultado:**
+
+  | batch máximo | KV cache | CPU secuencial (tokens/s) | CPU 8 hilos entre peticiones | GPU |
+  |---|---|---|---|---|
+  | 1 | 3 MiB | 52,8 | 79,6 | 209,6 |
+  | 4 | 12 MiB | 89,0 | 160,7 | 596,4 |
+  | 16 | 48 MiB | 54,7 | 303,8 | 1665,6 |
+  | 64 | 192 MiB | 59,2 | 399,1 | 5863,0 |
+
+- **Lectura:** el batching no ayuda a la CPU secuencial (no hay un producto de matrices por lotes: el lote es un bucle; las
+  variaciones entre 53 y 89 son ruido de la máquina saturada, con máximos y mínimos de hasta 2 veces entre corridas). Sí ayuda a la
+  CPU repartida (5 veces de 1 a 64, saturándose por los 8 hilos) y mucho a la GPU: 28 veces de batch 1 a 64, porque los pesos se
+  leen una vez para todo el batch (el paso de la GPU es de lectura de pesos, no de cuenta). El mínimo y el máximo de la GPU con batch
+  64 (3552 a 6861) muestran cuánto ruido hay. La memoria crece lineal: 192 MiB con 64 peticiones es nada para la GPU (6 GB) y para
+  la RAM del host; con un contexto ocho veces mayor (2048) serían ocho veces más.
+- **Pendiente:** repetir con la máquina quieta.
+- **Medición final (2026-12-17, `results/ours/server/batching_*.csv`, 10 corridas; tokens/s para batch máximo 1 / 4 / 16 / 64, KV 3 / 12 / 48 / 192 MiB):** CPU secuencial 445 / 447 / 448 / 446 (no mejora: el lote es un bucle); CPU 8 hilos entre peticiones 451 / 1354 / 2093 / 2604 (5,8 veces de 1 a 64); GPU 1932 / 6726 / 14844 / 23918 (12,4 veces; lote medio 62 con 64 clientes). La memoria crece lineal (3 MiB por petición). La forma de la curva de la serie preliminar se confirma; los valores absolutos de la GPU son 4 a 11 veces mayores que los saturados.
+
+### E38. ¿Dónde pasa su tiempo una petición entre `submit` y `future.get()`? (2026-12-17, preliminar)
+- **Pregunta:** la pregunta 7 de la sección 6.7. **Diseño:** el resumen de `server_demo` (cuatro clientes, 32 tokens por petición,
+  máximo 8 en el batch): media de cada tramo de `Completion` y, medido por el cliente, el tiempo entre `finishedAt` y el retorno de
+  `get()`. Una corrida corta por backend, con la máquina saturada.
+- **Resultado (media por petición, ms):**
+
+  | tramo | GPU, 156 peticiones | CPU secuencial, 12 peticiones |
+  |---|---|---|
+  | tokenizar y validar (en el hilo del cliente) | 0,02 | 0,02 |
+  | esperar en la cola | 7,15 | 90,7 |
+  | prefill (con el de las peticiones que entran en el mismo turno) | 5,69 | 518,0 |
+  | decode (primer token hasta el último) | 141,1 | 1538,1 |
+  | despertar al cliente (`finishedAt` a `get()`) | 0,53 | 0,29 |
+
+- **Lectura:** en la GPU el 91 % de la latencia es decode (141 de 154,5 ms: 31 pasos de un batch de unas 4 peticiones), 4,6 % cola, 3,7 %
+  prefill, 0,35 % despertar al cliente, 0,01 % tokenizar. El costo de la sincronización (cola, futures, variable de condición) es
+  menos de un milisegundo: lo que cuesta es el modelo, no el servidor. En la CPU saturada el prefill pesa 24 % porque un prefill nuevo
+  bloquea los pasos de las peticiones activas (el planificador hace los dos en el mismo hilo): es el costo de un batching donde el
+  prefill y el decode comparten hilo, y una razón para medir un prefill por trozos más adelante.
+- **Medición final (2026-12-17, `results/ours/server/demo_gpu.log` y `demo_cpu_mt.log`, 60 s, 4 clientes, 32 tokens por petición, batch hasta 16):** media por petición en ms: GPU (12216 peticiones, p50 18,2, p95 27,3): tokenizar 0,02 + cola 1,07 + prefill 1,51 + decode 17,0 + despertar 0,031 = 19,6; CPU con 8 hilos entre peticiones (1975 peticiones, p50 121, p95 145): tokenizar 0,01 + cola 11,07 + prefill 17,57 + decode 92,9 + despertar 0,038 = 121,6. En la GPU el decode es el 87 % de la latencia (preliminar 91 %), la cola 5,5 %, el prefill 7,7 %, y todo lo que no es el modelo (tokenizar, cola, despertar) suma 1,12 ms; en la CPU el decode es 76 %, prefill 14 %, cola 9 %. Los tokens/s del servidor con 4 clientes: 6513 (GPU) y 1052 (CPU, 8 hilos).
+
+### E39. Reservar una caché por petición o reiniciar una del pool (2026-12-17, preliminar)
+- **Diseño:** un programa de prueba (borrado después) con el modelo entrenado: mediana de 101 llamadas de `engine.newCache()` (reserva
+  y relleno con ceros de 3,00 MiB) contra `cache.reset()`, y de 21 de `reset` más `prefill` de 10 tokens; dos corridas.
+- **Resultado:** `newCache` 1,83 y 3,03 ms; `reset` 0,0002 ms; prefill de 10 tokens 91 y 112 ms (máquina saturada, P52).
+- **Lectura:** el pool ahorra 2 a 3 ms por petición y evita reservar 3 MiB cada vez, pero con peticiones de cientos de milisegundos no
+  es lo que domina (1 a 3 %). La razón fuerte del pool es D92 (memoria máxima fija y nada que reservar en el camino de servicio).
+- **Medición final (2026-12-17):** el programa de prueba de una sola vez se descartó y no se repitió. Lo que se puede decir con las mediciones finales: el prefill de una petición corta en la GPU es 1,5 ms (demo de 60 s), contra 1,8 a 3,0 ms que costaba una reserva con `newCache` en la serie preliminar, así que el pool sigue ahorrando el equivalente a un prefill entero por petición.
 
 ### E15. Ingenuo contra optimizado, kernel por kernel, y cuándo gana la GPU a la CPU (2026-12-17)
 - **Pregunta:** ¿cuánto gana cada kernel optimizado sobre el ingenuo y desde qué tamaño le gana la GPU a la CPU-seq, contando las
@@ -2268,6 +2522,7 @@ en el momento en que ocurre.
   tiempo del kernel (columna `-kernel`), por eso el motor completo (E18) gana desde el primer token.
 - **Lectura:** lo que cambia de la versión ingenua a la optimizada es coalescencia y reducción por warp en los productos y en la
   LayerNorm (una fila entera para un bloque y no para una hebra); en la atención, no materializar S. Lo elemental no gana nada.
+- **Medición final (2026-12-17, `results/ours/gpu_engine/kernels.csv`, 10 corridas, carga 1, sin `-prelim`; ms, kernel ingenuo / kernel optimizado / punta a punta optimizado / CPU-seq):** linear 1 fila 1024 -> 256: 0,1219 / 0,0092 / 0,2101 / 0,1042; 16 filas 256 -> 768: 0,0522 / 0,0188 / 0,2155 / 0,9597; 128 filas 256 -> 1024: 0,4161 / 0,1126 / 0,4128 / 9,995; 512 filas 1024 -> 4096: 23,37 / 6,10 / 8,21 / 826 (unos 0,7 TFLOP/s, E56). Unembed 1 fila 1024: 0,634 / 0,087 / 1,40 / 0,380; 128 filas: 7,78 / 0,436 / 0,993 / 49,65. LayerNorm 512 x 1024: 0,580 / 0,0121 / 0,593 / 0,495 (48 veces el kernel); 1 fila de 256: 0,0167 / 0,0046. Convolución 2048 x 1024: 0,0587 / 0,0205 / 1,553 / 4,03. GELU 2048 x 1024: 0,0573 / 0,0379; 2048 x 4096: 0,389 / 0,393 (empate: memoria). Atención de prefill, 512 consultas con 4 cabezas: 1,064 / 0,419 (2,5 veces; las 21 veces de la serie preliminar no se repiten); 2048 consultas con 16 cabezas: 68,6 / 24,4 (2,8 veces); con ventana 128: 7,89 / 3,05. Con copias, la GPU pierde con 1 fila (0,21 contra 0,10 ms en 1024 -> 256) y gana desde 16 filas (0,216 contra 0,96 ms) y por 100 veces con 512 filas; LayerNorm de 1024 columnas con 512 filas pierde por poco contra la CPU (0,593 contra 0,495 ms); la convolución con 2048 filas ya gana (1,55 contra 4,03 ms).
 
 ### E16. ¿Hasta cuántas filas conviene el kernel de un warp por fila de W? (2026-12-17)
 - **Pregunta:** para el decode por lotes, ¿qué kernel usa `gpu_linear` optimizado y hasta qué lote?
@@ -2279,6 +2534,7 @@ en el momento en que ocurre.
 - **Lectura:** el warp gana de 1 a 6 filas en todas las formas (hasta 4 veces) y a 8 filas sólo empata en la forma angosta (1024 -> 256:
   8 hebras de trabajo por salida con un kernel que lee la W entera por bloque); por eso el límite del despacho es 8 (que además es el
   tamaño del arreglo de acumuladores). Más de 8 filas usa el mosaico.
+- **Medición final (2026-12-17, `results/ours/gpu_engine/linear_dispatch.csv`, 10 corridas; ms, warp / mosaicos):** 1024 -> 4096: 1 fila 0,0552 / 0,2047, 4 filas 0,0573 / 0,2042, 8 filas 0,0625 / 0,2048; 1024 -> 256: 1 fila 0,0082 / 0,0284, 4: 0,0092 / 0,0281, 8: 0,0113 / 0,0271; 256 -> 768: 1 fila 0,0063 / 0,0171, 8 filas 0,0093 / 0,0173. El warp gana de 1 a 8 filas en las tres formas anteriores (2,4 a 4 veces); en una cuarta forma del CSV, 256 -> 1024, con 8 filas el mosaico gana en mediana (0,0205 contra 0,0235 ms), dentro del ruido (el mínimo del warp es 0,0143) y a 8 filas ya no empata en la forma angosta, como en la serie preliminar: el límite de 8 se mantiene por el tamaño del arreglo de acumuladores.
 
 ### E17. Atención: costo contra el contexto con y sin ventana, y contra el tamaño del lote (2026-12-17)
 - **Pregunta:** ¿cómo crece el costo de la atención de decode con el contexto, con y sin ventana (preguntas 3 y 4 de 6.7)?
@@ -2293,6 +2549,7 @@ en el momento en que ocurre.
   paso de decode a contexto 2048 es tres veces el de contexto 32 y casi todo el aumento es atención: el kernel fusionado lanza 16 bloques
   (uno por cabeza) y no llena la GPU con una sola solicitud; con 16 o más solicitudes escala (E19). El ingenuo (miles de hebras con
   3 kernels) empata o gana con una solicitud y contexto grande: pendiente de D54 (partir las claves entre bloques).
+- **Medición final (2026-12-17, `results/ours/gpu_engine/{scale_1024x12,window_w128,window_w512}.csv`, paso de decode completo del 1024 x 12, mediana de 10 con mínimo a 1 %):** sin ventana: contexto 32 / 128 / 512 / 2048 = 3,87 / 4,11 / 5,44 / 10,50 ms; ventana 512: 4,16 / 4,16 (ctx 128) / 5,40 / 5,42 (ctx 2048); ventana 128: 4,17 / 4,22 / 4,14 ms con contexto 128 / 512 / 2048 (plano). El costo de la atención deja de crecer con la ventana: 2,5 veces menos en el paso a contexto 2048 con ventana 128 y 1,9 con 512. Prefill 2048 con ventana: 851,6 ms (128) y 934,8 ms (512) contra 1085 ms sin ventana. Con un lote de 16 a contexto 2048 el paso cuesta 29,9 ms (E19, S2). Ingenuo: sin ventana 11,74 (ctx 32) a 15,72 ms (ctx 2048); con ventana 128 queda plano en 12,7 ms: el ingenuo también deja de crecer, pero parte de un piso mucho más alto (lanzamientos de miles de hebras).
 
 ### E18. Motor completo: ingenuo contra optimizado en prefill y decode (2026-12-17)
 - **Pregunta:** ¿cuánto del tiempo de un token se va en cada fase y cuánto acelera el conjunto de optimizaciones (D51, D54, D56)?
@@ -2313,6 +2570,7 @@ en el momento en que ocurre.
   (en decode el ingenuo lanza 16 kernels por capa, 96 en las 6 capas, de unos 5 µs cada uno; el optimizado lanza 10 por capa, 60, con la atención en uno y las sumas y la GELU fusionadas; en prefill cada versión lanza uno más por capa, la actualización del historial de la convolución, que en decode va dentro de `conv_decode_kernel`); el del modelo grande, sí por memoria,
   hasta que la atención sin ventana a contexto largo domina (E17). La mediana del decode grande varía entre 4 y 25 ms en
   corridas seguidas (GPU y CPU compartidas): hasta una medición con la máquina quieta, valen los mejores.
+- **Medición final (2026-12-17, `results/ours/gpu_engine/{trained,scale_1024x12}.csv`, 10 corridas, mínimo a 1 % de la mediana; ms ingenuo / optimizado):** entrenado: prefill de 32: 2,90 / 0,853; de 128: 9,18 / 2,39; de 256: 18,13 / 4,61; decode ctx 32 / 128 / 256: 1,65 / 1,72 / 1,84 contra 0,419 / 0,476 / 0,605 (3,0 a 3,9 veces; el optimizado es unas 4 veces más rápido que el CPU-seq, cuyo decode con contexto 32 tarda 1,83 ms en `cpu_seq/all.csv`; el 1,75 que figuraba era CPU-mt con 1 hilo, de E3); sin caché, ctx 256: 18,15 / 4,60 ms (la mediana de 29,6 ms del prefill de 256 en la serie preliminar era ruido de la carga: su mínimo ya era 4,3). 1024 x 12: prefill de 32 / 128 / 512 / 2048: 57,1 / 209,6 / 839,4 / 3882 contra 14,55 / 53,67 / 222,8 / 1085 ms (3,6 a 3,9 veces); decode ctx 32 / 2048: 11,74 / 15,72 contra 3,87 / 10,50 ms. Sin caché, ctx 2048: 3882 contra 1087 ms (103 veces peor que con caché: 10,5 ms). Los 3,87 ms son 618 MB de pesos leídos: 160 GB/s; `ncu` mide 172 a 176 GB/s por kernel (E56). El prefill del modelo grande es 0,58 TFLOP/s (2 x 154 M x 2048 / 1,085 s).
 
 ### E19. Lote en decode: pasos por segundo y memoria de la caché KV (2026-12-17)
 - **Pregunta:** ¿cómo escalan los tokens por segundo con el tamaño del lote (sección 6.2.4) y cuánto cuesta en memoria?
@@ -2328,6 +2586,7 @@ en el momento en que ocurre.
   lo que manda son los lanzamientos): el rendimiento por solicitud casi se multiplica por el lote hasta 16. Con el modelo
   grande el paso con 16 solicitudes cuesta 2 a 3 veces el de 4 y los pesos se leen una vez para todas (por eso de B = 1 a 4 el paso queda entre 12 y 17 ms, que es leer los 618 MB una vez): la atención sí crece con B porque cada solicitud lee su propia caché (6.7.2, "por qué el lote no ayuda a la
   atención"). A B = 64 la mediana del modelo chico es 6 veces el mejor paso: ruido de la máquina cargada, no del kernel.
+- **Medición final (2026-12-17, `results/ours/gpu_engine/{trained,scale_1024x12,s2_batch16_ctx2048}.csv`, 10 corridas; ms por paso / tokens/s / MiB de KV, B = 1, 4, 16, 64):** entrenado, optimizado: 0,462 / 0,620 / 0,956 / 2,10 ms; 2162 / 6454 / 16741 / 30426 tokens/s; 1,5 / 6 / 24 / 96 MiB (14 veces de B = 1 a 64); ingenuo: 1,72 / 1,18 / 2,26 / 6,24 ms (581 a 10250 tokens/s). 1024 x 12, contexto 128: 4,15 / 4,29 / 9,95 / 31,51 ms; 241 / 932 / 1608 / 2031 tokens/s; 12 / 48 / 192 / 768 MiB; con contexto 2048 y B = 16: 29,89 ms por paso, 535 tokens/s, 3072 MiB (ingenuo: 63,1 ms, 253 tokens/s). En el 1024 x 12 el paso de 4 cuesta lo mismo que el de 1 (los pesos se leen una vez); de 4 a 16 sube 2,3 veces con contexto 128 y de 16 a 64, 3,2 veces: cada solicitud lee su propia caché y la atención no se reparte con el lote. El B = 64 del entrenado ya no tiene el ruido de la serie preliminar (6 veces entre mediana y mejor).
 
 ### E20. Copias por PCIe: pesos y logits (2026-12-17)
 - **Pregunta:** ¿cuánto cuestan las copias que el motor hace (sección 6.2: tiempos de PCIe)?
@@ -2340,6 +2599,7 @@ en el momento en que ocurre.
   bajar los logits de 1 fila 40 a 60 µs, contra 0,5 ms de kernels.
 - **Lectura:** los pesos se copian una vez al arrancar (0,2 s a 2 s), y las copias por paso son menos del 15 % de un paso del modelo
   chico y menos del 1 % del grande. Memoria fijada y flujos para solaparlas con los kernels quedan pendientes.
+- **Medición final (2026-12-17, `results/ours/gpu_engine/{trained,scale_1024x12}.csv`, pcie; ms):** pesos del modelo entrenado (19,3 MiB) 2,31 ms (8,8 GB/s, memoria paginable); del 1024 x 12 (589 MiB) 68,3 ms (9,0 GB/s; la serie preliminar daba 232 a 590 ms con la máquina cargada); construir el motor 6,6 ms y 81,2 ms (tensor por tensor 5,9 y 77,2 ms). Bajada de los logits de 1, 4, 16 y 64 filas: 0,057 / 0,063 / 0,096 / 0,112 ms (entrenado) y 0,064 / 0,077 / 0,079 / 0,114 ms (grande): sigue siendo latencia y no ancho de banda (4 KB a 256 KB). Construir el motor del modelo grande (81 ms) cuesta menos que los 195 ms de la serie preliminar.
 
 ### E25. Conteo de pares: ingenuo contra optimizado y tamaño de la tabla hash privada (2026-12-17, preliminar)
 - **Pregunta:** ¿cuánto baja el histograma privado en memoria compartida (D74) el tiempo del conteo, y qué tamaños de bloque y de
@@ -2369,6 +2629,7 @@ en el momento en que ocurre.
   por SM). Con 16384 posiciones por bloque la tabla se llena (más pares distintos que ranuras) y los pares caen al camino
   global: es la peor variante. Quedó en 4096 y 4096, que gana en la serie, pero la diferencia con otras variantes está dentro del
   ruido de la carga. Pendiente: perfilar con `ncu` para ver si el límite son los átomos compartidos o la lectura de tokens.
+- **Medición final (2026-12-17, `results/ours/gpu_tokenizer/phases_*.log`, una corrida de `train_tokenizer --device gpu` con 768 fusiones; la corrida incluye el arranque de CUDA, así que el total no es el del benchmark):** fase de conteo 110,0 ms (ingenuo) / 89,1 ms (optimizado): 1,23 veces (preliminar 1,18 veces); subida 9,8 / 7,9 ms, mejor par 10,7 / 8,4, fusión 91,7 / 49,5, bajada 1,0 / 1,0. La hipótesis de 2 veces menos sigue sin cumplirse; no se perfiló la tabla hash con `ncu`.
 
 ### E26. Mejor par: árbol y dos lanzamientos contra shuffles y un `atomicMax` por bloque (2026-12-17, preliminar)
 - **Qué se midió:** igual que E25, fase "mejor par" (reducción de 1 048 576 claves, sumada en 768 rondas); mediana de 7.
@@ -2376,6 +2637,7 @@ en el momento en que ocurre.
 - **Conclusión:** casi no hay diferencia: la reducción lee 4 MB que acaban de escribirse (están en la L2) y los dos tardan lo
   que tarda un lanzamiento más una lectura; la diferencia de 2 microsegundos por ronda es del orden de un lanzamiento (el ingenuo lanza dos kernels y el optimizado uno). Los 256 bloques
   hacen que ambos usen toda la GPU. La reducción no es donde está el tiempo del tokenizador (8 a 10 ms de 150 a 220).
+- **Medición final (2026-12-17, mismas corridas de E25):** mejor par 10,7 ms (ingenuo) y 8,4 ms (optimizado) en 768 rondas: 14 y 11 microsegundos por ronda, igual que la serie preliminar (10,0 y 8,4).
 
 ### E27. Fusión: marcar, escanear y dispersar, ingenuo contra optimizado (2026-12-17, preliminar)
 - **Qué se midió:** igual que E25, fase "fusión" (todos los kernels de la fusión, sumada en 768 rondas); mediana de 7.
@@ -2385,6 +2647,7 @@ en el momento en que ocurre.
 - **Conclusión:** la fusión optimizada gana por tres cosas: no escribe ni lee el arreglo de banderas, el escaneo de
   tiles con shuffles no usa memoria compartida ni barreras, y no lanza el kernel que suma los desplazamientos (los suma el kernel
   de dispersión al leer). En la CPU la fusión tarda unos 0,8 ms por ronda al principio (D34); en la GPU 0,08 ms.
+- **Medición final (2026-12-17, mismas corridas de E25):** fusión 91,7 ms (ingenuo, 119 microsegundos por ronda) y 49,5 ms (optimizado, 64 microsegundos): 1,85 veces menos (preliminar 1,63).
 
 ### E28. Entrenamiento del tokenizador con 256, 512 y 768 fusiones: CPU-seq, CPU-mt, GPU y Hugging Face (2026-12-17, preliminar)
 - **Qué se midió:** `bench_tokenizer` (corpus entero, 3,9 MB) con `--device gpu --impl naive|optimized` (7 corridas, 3 de
@@ -2411,6 +2674,7 @@ en el momento en que ocurre.
   secuencia tarda en acortarse. E30 estima que una cuarta parte del tiempo de punta a punta es costo fijo de 768 rondas, no trabajo.
 - **Qué falta:** repetir todo con la máquina quieta (final) y con `--runs` de 10; las filas de CPU de esta serie no son
   confiables.
+- **Medición final (2026-12-17, `results/ours/gpu_tokenizer/all.csv`, `cpu_seq/all.csv`, `cpu_mt/all.csv`, 10 corridas; HF 3 corridas; ms para 256 / 512 / 768 fusiones):** GPU optimizado de punta a punta 78,1 / 143,8 / 232,9 (sólo kernels 54,7 / 103,2 / 160,3); GPU ingenuo 112,8 / 194,3 / 280,7 (sólo kernels 86,6 / 146,7 / 214,4); CPU-seq 712 / 1326 / 2920 (la fila S6 tiene la misma mediana, 2919,6; 3008 es su máximo); CPU-mt con el mejor N (4 hilos) 349 / 781 / 1578; Hugging Face ByteLevel con regex 1127 / 1262 / 1475 (`results/torch/cuda.csv`: 1576). Con 768 fusiones la GPU optimizada es 12,5 veces más rápida que CPU-seq, 6,8 veces que CPU-mt de 4 hilos y 6,3 veces que Hugging Face medido aquí (1475 ms); con los 1576 ms de `results/torch/cuda.csv`, que usa el marcador S6, son 6,8 veces. Las dos son la misma configuración medida en corridas distintas. Los valores de CPU preliminares de 6,3 a 23 s por la carga no se usan.
 
 ### E29. Codificación del corpus entero: tokens por segundo en CPU, GPU y Hugging Face (2026-12-17, preliminar)
 - **Qué se midió:** las 768 fusiones de `data/tokenizer/merges.txt` aplicadas al corpus de 3,9 MB; mediana de 7 corridas en la GPU
@@ -2435,6 +2699,7 @@ en el momento en que ocurre.
   cruzan espacios) y además da los mismos ids que el nuestro (D78).
 - **Qué falta:** el tiempo de la GPU incluye 768 lecturas del largo (una espera del procesador por pasada, E30); con el largo en
   el dispositivo y lanzamientos de tamaño fijo se podría quitar.
+- **Medición final (2026-12-17, mismas fuentes; corpus de 3,9 MB, 1,28 M de tokens):** GPU optimizado de punta a punta 80,8 ms (48,8 MB/s, 15,9 M tokens/s), sólo kernels 51,0 ms (25,1 M tokens/s); GPU ingenuo 132,8 ms (9,7 M tokens/s) y kernels 94,7 ms (13,5 M); CPU-seq 732 ms (5,4 MB/s, 1,75 M tokens/s); CPU-mt con 6 hilos 3,48 M tokens/s (369 ms); Hugging Face con regex 1440 ms (0,97 M tokens/s) y sin regex 1610 ms (0,80 M). La GPU optimizada codifica 9,1 veces más rápido que CPU-seq, 4,6 que CPU-mt y 18 que Hugging Face (18 a 21 en la serie preliminar).
 
 ### E30. ¿Cuánto del tiempo de la GPU es costo fijo de lanzar y esperar? (2026-12-17, preliminar)
 - **Pregunta:** el entrenamiento optimizado tarda 214 ms de punta a punta y 153 ms dentro de los kernels, y la codificación 80 y 50.
@@ -2449,103 +2714,7 @@ en el momento en que ocurre.
 - **Conclusión:** una cuarta parte del tiempo de la GPU es costo fijo por ronda, no trabajo; D75 ya quitó dos lanzamientos por escaneo y
   uno por fusión. Lo que queda por hacer, y no se hizo, es dejar el largo y la regla en el dispositivo para lanzar las 768 rondas
   sin esperar (D70, alternativa a), o capturar la ronda en un grafo de CUDA; para el corpus de la Biblia ganaría a lo sumo unos 60 ms de 214.
-
-### E35. ¿Cuánto cuesta actualizar las métricas con atómicos y con un mutex? (2026-12-17, preliminar)
-- **Pregunta:** el enunciado (6.2, punto 6) pide el costo de actualizar métricas con atómicos contra un mutex con 1, 4 y 16 hilos.
-- **Diseño:** `bench_server --only metrics`: cada hilo hace 1.000.000 de actualizaciones de dos contadores (un paso y los tokens
-  del lote, lo que hace el planificador por paso) sobre el mismo conjunto de contadores; se mide el tiempo de reloj desde que se
-  suelta la compuerta (`shared_future`) hasta el último `join`, dividido por todas las actualizaciones. Tres variantes: `fetch_add`
-  con el orden por defecto (`seq_cst`, como el servidor), `memory_order_relaxed`, y `lock_guard` sobre un `std::mutex`
-  (`06_mutexes/example_32.cpp`). Al final se comprueba que no se perdió ninguna actualización. Mediana de 5 corridas.
-- **Resultado (ns por actualización, todos los hilos):**
-
-  | variante | 1 hilo | 4 hilos | 16 hilos |
-  |---|---|---|---|
-  | atómico seq_cst | 36,7 | 29,3 | 27,2 |
-  | atómico relaxed | 27,1 | 20,6 | 32,0 |
-  | mutex | 67,2 | 39,4 | 56,8 |
-
-- **Lectura:** el mutex cuesta entre 1,3 y 2,5 veces lo que un atómico en las tres filas; el orden de memoria (seq_cst contra relaxed)
-  no se distingue del ruido (con 16 hilos relaxed salió más lento). Con la máquina saturada (P52) no se interpreta el cambio entre
-  1, 4 y 16 hilos (el tiempo por actualización baja de 1 a 4 hilos, lo que un contador compartido no debería hacer: es el arranque
-  del primer núcleo y la carga), sólo la relación atómico < mutex. Es 30 a 70 ns en todos los casos: el planificador actualiza
-  los contadores una vez por paso de decode (milisegundos o más, no medido aparte), unas 10 partes por millón o menos. La razón de usar atómicos no es esa
-  diferencia sino que el informe en vivo lee sin tomar un lock que el planificador necesita.
-- **Pendiente:** repetir con la máquina quieta.
-
-### E36. Concurrencia: rendimiento y latencia con 1, 4 y 16 clientes (2026-12-17, preliminar)
-- **Diseño:** `bench_server --only concurrency`, modelo entrenado, batch máximo 16, 32 tokens por petición, muestreo con temperatura 0,8
-  y top-k 40, ciclo cerrado; 8, 8 y 32 peticiones por corrida para 1, 4 y 16 clientes. Mediana de 3 corridas tras 1 de calentamiento.
-  Latencia = de `submit` a la promesa cumplida. Máquina saturada (P52).
-- **Resultado:**
-
-  | backend | clientes | tokens/s | p50 (ms) | p95 (ms) | batch medio |
-  |---|---|---|---|---|---|
-  | CPU secuencial | 1 | 67,4 | 490 | 640 | 1,0 |
-  | CPU secuencial | 4 | 62,4 | 2048 | 2179 | 3,9 |
-  | CPU secuencial | 16 | 64,3 | 7952 | 8559 | 15,5 |
-  | CPU, 8 hilos entre peticiones | 1 | 67,3 | 476 | 526 | 1,0 |
-  | CPU, 8 hilos entre peticiones | 4 | 152,5 | 839 | 1143 | 3,9 |
-  | CPU, 8 hilos entre peticiones | 16 | 335,8 | 1503 | 1622 | 15,5 |
-  | GPU (RTX 4050) | 1 | 214,9 | 134 | 201 | 1,0 |
-  | GPU (RTX 4050) | 4 | 790,0 | 157 | 167 | 4,0 |
-  | GPU (RTX 4050) | 16 | 3287,8 | 152 | 159 | 15,5 |
-
-- **Lectura:** sin paralelismo en el cálculo (CPU secuencial) agregar clientes no agrega tokens por segundo: los 16 clientes reparten
-  el mismo rendimiento y la latencia crece en proporción (p50 de 490 a 7952 ms, 16 veces). Con la GPU y con la CPU repartida entre
-  peticiones el rendimiento crece con los clientes y la latencia se mantiene (GPU: p50 de 134 a 152 ms con 16 veces más clientes),
-  porque un paso de decode sirve a todo el batch. S7 (16 clientes): 3288 tokens/s en la GPU, 336 en la CPU de 8 hilos, 64 en la CPU
-  secuencial. Falta la comparación con `bench_torch.py` (no la corrí). El batch medio de 15,5 (no 16) es el arranque y el final de
-  cada corrida, cuando todavía no hay 16 peticiones en vuelo.
-- **Cuidado:** la GPU se midió con un `GpuEngine` cuyo propio test tenía fallas (D100); y la máquina estaba saturada.
-
-### E37. Batching: tokens por segundo con batch máximo 1, 4, 16 y 64, y la memoria de la KV cache (2026-12-17, preliminar)
-- **Diseño:** `bench_server --only batching`: tantos clientes como el batch máximo (para llenarlo), 32 tokens por petición,
-  `max(8, 2 × batch)` peticiones por corrida, mediana de 3 corridas. La memoria es `numSlots × kvBytesPerSlot` (K y V,
-  `kvCacheBytes` de D15), el modelo entrenado: 6 capas, d_model 256, contexto 256.
-- **Resultado:**
-
-  | batch máximo | KV cache | CPU secuencial (tokens/s) | CPU 8 hilos entre peticiones | GPU |
-  |---|---|---|---|---|
-  | 1 | 3 MiB | 52,8 | 79,6 | 209,6 |
-  | 4 | 12 MiB | 89,0 | 160,7 | 596,4 |
-  | 16 | 48 MiB | 54,7 | 303,8 | 1665,6 |
-  | 64 | 192 MiB | 59,2 | 399,1 | 5863,0 |
-
-- **Lectura:** el batching no ayuda a la CPU secuencial (no hay un producto de matrices por lotes: el lote es un bucle; las
-  variaciones entre 53 y 89 son ruido de la máquina saturada, con máximos y mínimos de hasta 2 veces entre corridas). Sí ayuda a la
-  CPU repartida (5 veces de 1 a 64, saturándose por los 8 hilos) y mucho a la GPU: 28 veces de batch 1 a 64, porque los pesos se
-  leen una vez para todo el batch (el paso de la GPU es de lectura de pesos, no de cuenta). El mínimo y el máximo de la GPU con batch
-  64 (3552 a 6861) muestran cuánto ruido hay. La memoria crece lineal: 192 MiB con 64 peticiones es nada para la GPU (6 GB) y para
-  la RAM del host; con un contexto ocho veces mayor (2048) serían ocho veces más.
-- **Pendiente:** repetir con la máquina quieta.
-
-### E38. ¿Dónde pasa su tiempo una petición entre `submit` y `future.get()`? (2026-12-17, preliminar)
-- **Pregunta:** la pregunta 7 de la sección 6.7. **Diseño:** el resumen de `server_demo` (cuatro clientes, 32 tokens por petición,
-  máximo 8 en el batch): media de cada tramo de `Completion` y, medido por el cliente, el tiempo entre `finishedAt` y el retorno de
-  `get()`. Una corrida corta por backend, con la máquina saturada.
-- **Resultado (media por petición, ms):**
-
-  | tramo | GPU, 156 peticiones | CPU secuencial, 12 peticiones |
-  |---|---|---|
-  | tokenizar y validar (en el hilo del cliente) | 0,02 | 0,02 |
-  | esperar en la cola | 7,15 | 90,7 |
-  | prefill (con el de las peticiones que entran en el mismo turno) | 5,69 | 518,0 |
-  | decode (primer token hasta el último) | 141,1 | 1538,1 |
-  | despertar al cliente (`finishedAt` a `get()`) | 0,53 | 0,29 |
-
-- **Lectura:** en la GPU el 91 % de la latencia es decode (141 de 154,5 ms: 31 pasos de un batch de unas 4 peticiones), 4,6 % cola, 3,7 %
-  prefill, 0,35 % despertar al cliente, 0,01 % tokenizar. El costo de la sincronización (cola, futures, variable de condición) es
-  menos de un milisegundo: lo que cuesta es el modelo, no el servidor. En la CPU saturada el prefill pesa 24 % porque un prefill nuevo
-  bloquea los pasos de las peticiones activas (el planificador hace los dos en el mismo hilo): es el costo de un batching donde el
-  prefill y el decode comparten hilo, y una razón para medir un prefill por trozos más adelante.
-
-### E39. Reservar una caché por petición o reiniciar una del pool (2026-12-17, preliminar)
-- **Diseño:** un programa de prueba (borrado después) con el modelo entrenado: mediana de 101 llamadas de `engine.newCache()` (reserva
-  y relleno con ceros de 3,00 MiB) contra `cache.reset()`, y de 21 de `reset` más `prefill` de 10 tokens; dos corridas.
-- **Resultado:** `newCache` 1,83 y 3,03 ms; `reset` 0,0002 ms; prefill de 10 tokens 91 y 112 ms (máquina saturada, P52).
-- **Lectura:** el pool ahorra 2 a 3 ms por petición y evita reservar 3 MiB cada vez, pero con peticiones de cientos de milisegundos no
-  es lo que domina (1 a 3 %). La razón fuerte del pool es D92 (memoria máxima fija y nada que reservar en el camino de servicio).
+- **Medición final (2026-12-17):** diferencia entre punta a punta y sólo kernels del entrenamiento optimizado con 768 fusiones: 232,9 - 160,3 = 72,6 ms (95 microsegundos por ronda, 31 % del total, preliminar 61 ms y 28 %). Esa resta incluye la subida (7,9 ms) y la bajada (1,0 ms), que `kernelMs` no cuenta (sólo suma conteo, mejor par y fusión); sin ellas quedan 63,7 ms, unos 83 microsegundos por ronda; de la ingenua 66,3 ms; de la codificación optimizada 29,7 ms (39 microsegundos por pasada, idéntico a la estimación). La fracción de costo fijo por ronda es una tercera parte, no una cuarta. Las fases (`phases_optimized.log`): subida 7,9, conteo 89,1, mejor par 8,4, fusión 49,5, bajada 1,0 ms.
 
 ### E45. Cuánto ahorra el muestreo de la GPU sobre los logits que ya están en el dispositivo (2026-12-17)
 - **Pregunta:** ¿cuánto cuesta por paso el viaje de ida y vuelta de los logits de D100 y cuánto se gana con D110?
@@ -2566,6 +2735,7 @@ en el momento en que ocurre.
   Hay que repetirlo con la máquina quieta (`bench_server --device gpu` antes y después de D110 mide el efecto sobre los tokens por segundo).
 - **Un descuido mío:** una corrida de compute-sanitizer que corté a mano dejó su proceso de prueba (`test_gpu_sampling`) girando 26 minutos
   y consumiendo 5 núcleos; contaminó dos mediciones y la duración de `test_gpu_bpe` (317 s en lugar de 14 s) hasta que lo vi en `ps`. Se descartaron y se repitieron.
+- **Medición final (2026-12-17):** el programa de una sola vez no se guarda en el repositorio y no se repitió. Con las mediciones finales: el paso con muestreo sobre los logits del dispositivo es decode de `bench_gpu_engine` más el kernel de top-p: 0,462 + 0,021 = 0,483 ms (lote 1), 0,620 + 0,021 = 0,64 (4), 0,956 + 0,023 = 0,98 (16), 2,10 + 0,049 = 2,15 ms (64), dentro de la dispersión de los 0,45 a 1,4 ms de la medición preliminar; el servidor con la GPU, que usa este camino, hace 1737 a 14485 tokens/s (E36). No se midió el camino del host de D100 aparte.
 
 ### E46. Cuánto tarda `run_all_tests.sh` en cada modo (2026-12-17)
 - **Pregunta:** ¿la corrida por omisión, sin CUDA, termina en pocos minutos, como pide D112?
@@ -2582,6 +2752,149 @@ en el momento en que ocurre.
   que no se puede configurar) y 2 con una opción desconocida.
 - **Cuántas pruebas:** 18 de CTest por compilación (12 de CPU y 6 con la etiqueta `gpu`, `apps_error_paths` incluida) más las que se corren a mano bajo TSan y el sanitizador.
 
+### E55. Marcador final S1 a S7: nuestro motor contra PyTorch (2026-12-17)
+- **Pregunta:** el marcador de 6.3 con las dos columnas medidas en la misma sesión, la máquina ociosa y la GPU sincronizada de los dos lados.
+- **Método:** D130, D131; `scripts/make_scoreboard.py`; salida `results/scoreboard.csv`. FP32 sin tensor cores en los dos lados.
+- **Resultado** (medianas; razón = Torch-GPU eager / nuestro mejor, o nuestro / Torch en S7; mayor que 1 gana nuestro motor):
+
+  | Escenario | Nuestro mejor | Torch-GPU eager | Torch-compiled | Razón |
+  |---|---|---|---|---|
+  | S1 decode entrenado, ctx 32 (ms/token) | 0,440 (GPU opt) | 3,211 | 1,471 | 7,3 |
+  | S1 ctx 256 | 0,625 (GPU opt) | 2,721 | 1,561 | 4,4 |
+  | S2 decode 1024 x 12, lote 1, ctx 2048 (ms/token) | 10,52 (GPU opt) | 7,548 | 8,559 | 0,72 |
+  | S2 lote 16, ctx 2048 (ms por paso de 16) | 29,91 (GPU opt) | 34,24 | 34,85 | 1,15 |
+  | S3 prefill 512 (ms) | 222,8 (GPU opt) | 28,31 | 29,24 | 0,13 |
+  | S3 prefill 2048 (ms) | 1085 (GPU opt) | 154,97 | 154,65 | 0,14 |
+  | S4 atención, N 512 / 1024 / 2048, causal completa (ms) | 1,553 / 6,074 / 24,43 | 0,272 / 0,731 / 2,531 | 0,315 / 0,874 / 2,858 | 0,18 / 0,12 / 0,10 |
+  | S4 ventana 128, N 512 / 1024 / 2048 (ms) | 0,699 / 1,465 / 3,054 | 0,448 / 1,323 / 5,052 | 0,443 / 1,482 / 5,323 | 0,64 / 0,90 / 1,66 |
+  | S5 top-p, vocab 1024, lote 1 / 64 (ms) | 0,0205 / 0,0492 (kernel) | 0,257 / 0,317 | 0,154 / 0,152 | 12,6 / 6,4 |
+  | S6 BPE 768 fusiones (ms) | 232,9 (GPU opt) | 1576 (Hugging Face, CPU) | no aplica | 6,8 |
+  | S7 servidor, 16 clientes (tokens/s), carga igualada | 14485 (GPU) | 5657 | 8587 | 2,56 |
+  | S7, carga de `bench_torch.py` (prompt 64, 64 nuevos) | 14485 (GPU) | 5056 | 7160 | 2,87 |
+
+  Referencias de CPU (nuestro mejor N de CPU-mt, con CPU-seq entre paréntesis / PyTorch CPU con el mismo N): S1 ctx 32: 1,85 ms con 6 hilos (CPU-seq 1,68) / 1,76; S2 ctx 2048: 20,5 ms con 6 hilos
+  (74,5) / 17,7; S3 prompt 2048: 17360 ms con 16 hilos (131220) / 3301 (inestable; 2131 con 8 hilos); S6: 1578 ms con 4 hilos (2920) / HF 1576; S7: 2153 tokens/s con 8 hilos entre peticiones (440) / 3779
+  con 8 hilos (carga de 64 y 64).
+- **Lectura:** gana el motor propio donde el trabajo es de lanzamientos y sincronizaciones (S1 con 4 a 7 veces, S5, S6, S7); pierde donde manda el cómputo FP32 denso
+  (S3 con 7 veces, S4 de atención completa con 5 a 10 veces) y empata o pierde por poco en S2 con lote 1 (lectura de pesos). Las causas con números están en E56 (roofline)
+  y E57 (líneas de tiempo). `torch.compile` ayuda a S1 (2,2 y 1,7 veces menos tiempo), S5 (1,7 a 2,1 veces) y S7 (1,4 a 1,5 veces), no cambia S3 y empeora S2 con lote 1 un 13 % y S4 de 13 a 20 %.
+- **Archivos:** `results/scoreboard.csv`, `results/torch/cuda.csv`, `results/ours/*`.
+
+### E56. Roofline de la RTX 4050 Laptop: dónde caen los kernels (2026-12-17)
+- **Pregunta:** pregunta 1 de 6.7: ¿qué kernels están limitados por memoria y qué tan cerca llegan del techo?
+- **Método:** D132; `results/profiles/ncu_metrics.csv`, `roofline_ceilings.csv`, `roofline.png`. Techos: 13,1 TFLOP/s FP32; 169 GB/s medidos (192 de hoja); punto de equilibrio
+  a unos 77 FLOP/byte.
+- **Resultado (modelo 1024 x 12, kernel optimizado; un paso de decode con ctx 543 y un prefill de 542 tokens):**
+
+  | Kernel | Fase | Intensidad (FLOP/byte) | GFLOP/s | GB/s | % de 13,1 TFLOP/s | % de 169 GB/s | Ocupación |
+  |---|---|---|---|---|---|---|---|
+  | linear (un warp por fila de W), rejilla de 1024 bloques (12 lanzamientos) | decode | 0,54 | 95 | 176 | 0,7 | 104 | 94 % |
+  | linear, rejilla de 768 (12) | decode | 0,54 | 93 | 172 | 0,7 | 102 | 93 % |
+  | linear, rejilla de 256 (25) | decode | 0,51 | 73 | 141 | 0,6 | 83 | 94 % |
+  | atención fusionada (16 bloques) | decode | 0,87 | 24 | 27 | 0,2 | 16 | 8 % |
+  | LayerNorm | decode | 0,57 | 3,3 | 5,9 | 0,03 | 3,5 | 8 % |
+  | linear (mosaicos de 16 x 16), tres formas | prefill | 151 a 228 | 703 a 711 | 3 a 5 | 5,4 | 1,8 a 2,7 | 98 a 99 % |
+  | atención fusionada | prefill | 159 | 612 | 3,9 | 4,7 | 2,3 | 98 % |
+  | LayerNorm | prefill | 3,5 | 454 | 131 | 3,5 | 77 | 89 % |
+  | convolución con ventana | prefill | 1,1 | 183 | 164 | 1,4 | 97 | 87 % |
+
+  Suma de las duraciones de `ncu` en un paso de decode del 1024 x 12: 6,05 ms (123 lanzamientos; 3,85 ms son los linear y 1,98 la atención); ingenuo: 14,3 ms.
+  Prefill de 542 tokens: 256 ms optimizado (233,6 ms los linear), 973 ms ingenuo. Modelo entrenado, un paso de decode: 0,456 ms (63 lanzamientos) contra 6,57 ms ingenuo.
+- **Lectura:** (1) el decode de los linear está pegado al techo de memoria: 172 a 176 GB/s son el 102 a 104 % de la copia medida y el 90 a 92 % de los 192 de hoja (lee pesos una vez, sin reuso;
+  la intensidad de 0,5 FLOP/byte es de GEMV); el kernel ya no tiene qué ganar, lo que baja el tiempo del decode es leer menos bytes. (2) el prefill es de cómputo en intensidad pero llega a 700 GFLOP/s,
+  el 5,4 % del techo FP32: cada hebra calcula una sola salida (mosaico de 16 x 16 sin bloques de registros, ocupación 99 %, 37 registros), así que el límite es el ancho de banda de memoria compartida y de
+  instrucciones, no el de DRAM; es lo que separa a nuestro S3 de cuBLAS (PyTorch hace 2 x 154 M x 2048 / 155 ms = 4,1 TFLOP/s de punta a punta con el mismo FP32, 7 veces más que nuestros 0,58). (3) la atención de decode
+  con una solicitud usa 16 bloques en 20 SM (ocupación 8 %), la mitad de la GPU libre. (4) LayerNorm y convolución del prefill están limitados por memoria (77 a 97 % del techo).
+- **Qué cambió respecto de lo preliminar (E18):** el decode del 1024 x 12 en E18 se estimó en 159 GB/s con la mejor corrida del paso entero; `ncu` da 172 a 176 GB/s en los kernels de linear (el resto del paso, atención y LayerNorm, está lejos del techo). El prefill de 0,6 TFLOP/s
+  de D51 se confirma (0,70 con `ncu` en los linear y 0,62 de punta a punta en el prefill de 2048: 2 x 154 M x 2048 / 1,085 s = 0,58 TFLOP/s).
+
+### E57. Líneas de tiempo: dónde pasa el tiempo una solicitud en nuestro motor y en PyTorch (2026-12-17)
+- **Pregunta:** pregunta 5 de 6.7 con evidencia de `nsys`; ver P71 para el alcance (rangos NVTX y API de CUDA; no hay carril de GPU en `nsys`).
+- **Método:** D132; `results/profiles/nsys_summary.csv`, `torch_gpu_summary.csv`, `timeline_*.png`. Modelo entrenado, prompt de 64 tokens, 64 tokens nuevos, top-p.
+- **Resultado (una solicitud):** nuestro motor: ventana del primer prefill al último decode 55,3 ms: `prefill` 16,1 ms (29 %, la primera llamada incluye arranque de kernels), `decode` 63 x
+  0,545 ms (62 %), `sample` 64 x 0,042 ms (4,8 %), `tokenize` 0,04 ms; 4038 lanzamientos (CPU 27 ms), la suma de duraciones de kernel de `ncu` en un decode es 0,456 ms de 0,545: la GPU está ocupada
+  el 84 % del rango. PyTorch eager: `decode` 64 x 4,07 ms (89 %, con 209 lanzamientos por paso), `sample` 0,44 ms; en `torch.profiler` la GPU está ocupada 33,5 ms de 362 ms (9,2 %), ociosa 90,8 %:
+  el paso está limitado por el despacho de Python y los lanzamientos, no por la GPU. Compilado: `decode` 2,19 ms, 6748 lanzamientos (105 por paso), GPU ocupada 8,4 %. Lote de 16 en PyTorch:
+  eager 4,00 ms por paso y la GPU ocupada 17 % (la atención `fmha_cutlassF` es 21,5 de 52,9 ms de kernels); compilado 2,53 ms por paso, 16 %. Nuestro servidor con 16 clientes (6 s): `decode`
+  0,837 ms de media en 5248 pasos (73 % de la ventana), `prefill` 0,766 ms en 1312 (17 %), sincronizaciones del lado de la CPU 61 % de la ventana (la CPU espera a la GPU, que es lo que se quiere), lanzamientos 27 %.
+- **Lectura:** con un modelo chico PyTorch pierde 7 veces porque cada paso lanza unos 200 kernels desde Python mientras la GPU espera (90 % ociosa); nuestro motor lanza 63 por paso, con epílogos
+  fusionados, y espera a la GPU. `torch.compile` baja los lanzamientos a la mitad y el paso a 2,2 ms, pero no usa grafos de CUDA ("skipping cudagraphs due to mutated inputs": la caché se escribe en el lugar):
+  por eso en S7 sólo gana 1,4 veces. Lo que a nuestro motor le falta es el GEMM de cuBLAS (S3) y la atención de prefill con mosaicos de K y V compartidos (S4).
+- **Rangos:** el servidor sólo abre `prefill` y `decode` (vía el motor); `tokenize` y `sample` aparecen en `generate`. `server.cpp` tokeniza en el hilo del cliente sin NVTX, y el muestreo del servidor (`GpuSampler`)
+  no abre el rango; no se tocó código (regla de la sesión).
+
+### E58. CPU-mt contra PyTorch CPU con el mismo número de hilos, y E2 repetido (2026-12-17)
+- **Pregunta:** ¿se repite el efecto de 16 hilos (E2) y quién gana en CPU con el mismo N?
+- **Método:** `results/ours/cpu_mt/all.csv` y `results/torch/cpu_threads_N.csv` (N = 1, 2, 4, 6, 8, 12, 16), 10 corridas.
+- **Resultado (ms, S1 ctx 32 / S2 ctx 2048 / S3 2048):** PyTorch 8 hilos: 1,59 / 18,8 / 2131; 16 hilos: 5,44 (mín 3,9, máx 73,8) / 77,3 (29,7 a 273) / 3301 (2396 a 3611) y S7 568 tokens/s contra 3779 con 8 hilos.
+  Nuestro motor: S1 ctx 32 de 1,87 a 2,05 ms de 1 a 16 hilos (sin explosión); S2 de 73,5 ms (1 hilo) a 20,5 (6 hilos), 24,4 (8), 25,7 (16).
+- **Conclusión:** el efecto de E2 se repite en PyTorch (16 hilos: 3 a 7 veces peor que con 8 y máximos de hasta 20 veces el mínimo) y no aparece en nuestro pool: se espera al hilo más lento una vez por operación y
+  el reparto mínimo de franja (D28) evita que el decode pequeño lo pague. Con el mejor N, nuestro decode del modelo grande (20,5 ms con 6 hilos) está al nivel de PyTorch (17,7 ms con 6 hilos); el prefill de PyTorch
+  CPU es 5 a 10 veces más rápido según el N (por ejemplo 2131 ms con 8 hilos contra 21984 ms de nuestro CPU-mt en 2048 tokens), porque su producto de matrices usa bloques de registros y vectores (no se perfiló) y el nuestro no.
+
+### E59. CPU contra GPU de punta a punta: cruce y razón a 2048 tokens (2026-12-17)
+- **Pregunta:** pregunta 6 de 6.7.
+- **Resultado (ms; CPU-mt con el mejor N / GPU opt / razón):** modelo 1024 x 12, prefill de 32: 277 (12) / 14,6 / 19; 128: 962 (16) / 53,7 / 18; 512: 4037 (12) / 222,8 / 18; 2048: 17360 (16) / 1085 / 16.
+  Modelo entrenado: prefill 32: 12,2 (16) / 0,85 / 14; 256: 76,6 (16) / 4,61 / 17. Decode ctx 32: 1,67 (4 hilos) / 0,42 / 4,0; modelo grande ctx 2048: 20,1 (6) / 10,50 / 1,9. Contra CPU-seq a 2048 tokens: 130 s / 1,085 s = 120 veces.
+  Atención de prefill (kernel opt contra CPU-seq, 16 cabezas, N = 2048): 24,4 ms contra 784 ms (32 veces).
+- **Lectura:** la GPU gana desde el primer token para el motor completo (los pesos están en el dispositivo): con un prompt de 32 tokens el modelo entrenado ya es 14 veces más rápido que CPU-mt. Las operaciones sueltas
+  con copias (E15) sí pierden con pocas filas. A 2048 tokens: 16 veces contra el mejor CPU-mt y 120 contra CPU-seq. El decode del modelo grande, que es de lectura de pesos, gana sólo 1,9 veces contra
+  6 hilos: el decode es de lectura de pesos y la GPU lee 5 veces más rápido (160 contra 30 GB/s), pero a contexto 2048 el paso de la GPU sube de 3,9 a 10,5 ms por la atención de una sola solicitud (16 bloques en 20 SM, E56), mientras que la CPU reparte la atención entre sus hilos (17,1 a 20,1 ms).
+
+### E60. Servidor: rendimiento, latencia y batching con la máquina ociosa (2026-12-17)
+- **Resultado (`results/ours/server/*.csv`, 10 corridas; carga 1,0 a 1,3):** ver las líneas "Medición final" de E35 a E39. Demos de 60 s con 4 clientes (`demo_gpu.log`, `demo_cpu_mt.log`): GPU 6513 tokens/s,
+  p50 18,2 ms, p95 27,3 ms, lote medio 3,9, 12216 peticiones sin fallas; CPU de 8 hilos entre peticiones 1052 tokens/s, p50 121 ms, p95 145 ms, 1975 peticiones.
+- **Lectura:** con 4 clientes la GPU entrega 6,2 veces la CPU de 8 hilos y la latencia p50 es 6,7 veces menor; el servidor agrega menos de 1,2 ms por petición (cola 1,07 ms más despertar 0,03 ms de 19,6 ms).
+
+### E61. compute-sanitizer sobre las pruebas de la GPU (2026-12-17)
+- **Pregunta:** 6.6 pide `compute-sanitizer` en las pruebas de GPU con los kernels finales; ¿hay errores de memoria o carreras?
+- **Método:** `compute-sanitizer --tool memcheck|racecheck --error-exitcode 9` sobre `build-bench-cuda/test_gpu_ops`, `test_gpu_sampling`, `test_gpu_engine`, `test_gpu_bpe` (Release); límite de 600 s
+  (900 s para engine y bpe). Resultado completo en `results/profiles/compute_sanitizer.log`.
+- **Resultado:** memcheck: `test_gpu_ops` 19 pruebas, 0 errores; `test_gpu_sampling` 31, 0 errores; `test_gpu_bpe` 21, 0 errores; `test_gpu_engine` 17 pruebas con 2 "errores" que son el
+  `cudaErrorMemoryAllocation` que la prueba `an_engine_that_does_not_fit_in_the_device_fails_cleanly_and_the_next_one_works` provoca a propósito (P30). racecheck: `test_gpu_ops` y `test_gpu_engine` 0 riesgos;
+  en `test_gpu_sampling` y `test_gpu_bpe` no terminó dentro del límite (el modo de carreras es mucho más lento con muchas filas y rondas; no se midió cuánto): sin resultado.
+- **Lo que no se hizo:** ThreadSanitizer del servidor no se corrió en esta sesión.
+
+### E62. ¿Desde qué tamaño le gana la GPU a CPU-mt, kernel por kernel? (2026-12-17)
+- **Pregunta:** 6.2 pide, por kernel, el tamaño de cruce desde el que la GPU le gana a CPU-mt; la tabla de kernels (E15 y la medición final
+  de `kernels.csv`) sólo tenía CPU-seq. Esperaba que el cruce subiera bastante en las familias que CPU-mt reparte bien (los productos de
+  muchas filas, la atención de prefill) y que no cambiara en las que el motor CPU-mt deja secuenciales.
+- **Método:** `bench_gpu_engine --part kernels --impl none --cpu 1 --cpu-mt 2,4,6,8,12,16 --preliminary 0`
+  (`results/ours/gpu_engine/kernels_cpu_mt.csv`), mediana de 10 corridas tras 1 de calentamiento, como las filas CPU-seq de la tabla de kernels (3 corridas
+  en los casos de más de 5e8 multiplicaciones-sumas), la máquina ociosa (carga de WSL leída a mano: 0,89 al empezar y 1,68 al
+  terminar; la corrida no pasó por `bench_ours.sh`, así que el `.log` no la registra). Sólo tienen fila CPU-mt los kernels con versión
+  paralela en `cpu_ops_mt.h`: linear, unembed (el producto sin sesgo, como su fila CPU-seq) y la atención de decode y de prefill. Los
+  demás (embedding, layer_norm, conv, gelu, residual_add) son secuenciales también en el motor CPU-mt, así que para ellos CPU-mt es CPU-seq.
+  Antes de medir, cada caso comprueba que la salida de CPU-mt sea idéntica bit a bit a la de CPU-seq. Las filas de la GPU son las de la
+  sesión final (`kernels.csv`) y no se volvieron a medir; como control, la misma corrida repite CPU-seq: la mediana de la razón contra la
+  sesión final es 1,08 (0,63 a 1,60 en los 124 casos de más de 0,01 ms; los extremos son casos de menos de 0,1 ms), así que las dos
+  sesiones son comparables dentro de un 10 %. `scripts/bench_ours.sh` corre esta parte con `--cpu 0`: CPU-seq ya está en `kernels.csv`
+  y, como el script junta todos los CSV de la carpeta en `all.csv`, las filas de control quedarían repetidas. Para cada caso se toma el número de hilos más rápido; el cruce es el menor tamaño desde el
+  que la GPU gana en ese tamaño y en todos los mayores.
+- **Resultado (ms: mejor CPU-mt / GPU-opt, kernel / GPU-opt, con copias):**
+  - linear, las cinco formas medidas: el kernel gana desde 1 fila; con las copias, desde 16 filas en todas. 1024 → 4096: 1 fila 0,386 /
+    0,291 / 5,21; 4 filas 1,05 / 0,211 / 2,15; 16 filas 3,73 / 0,500 / 2,04; 512 filas 105,8 / 6,10 / 8,21. Contra CPU-seq el cruce con
+    copias era de 4 filas (1024 → 4096 con 4 filas: 6,47 ms en CPU-seq).
+  - unembed: el kernel gana desde 1 fila; con las copias, desde 128 filas con d_model 1024 (7,92 / 0,436 / 0,993) y en ningún tamaño
+    medido con d_model 256 (128 filas: 1,66 / 1,07 / 2,29).
+  - atención de prefill: el kernel gana desde el tamaño más chico medido (32 consultas sin ventana, 256 con ventana 128); con las copias,
+    desde 128 consultas sin ventana (16 × 64: 0,755 / 0,118 / 0,443) y desde 256 con ventana, el mismo cruce que contra CPU-seq. Con
+    2048 consultas y 16 × 64: 159,5 / 24,4 / 26,0 sin ventana y 16,4 / 3,05 / 6,04 con ventana.
+  - atención de decode: con las copias la GPU no gana en ningún tamaño, porque cada llamada copia la caché de K y V entera (16 × 64,
+    contexto 2048, lote 64: 27,6 / 5,99 / 103,1). El kernel gana desde contexto 32 con lotes de 16 y 64 sin ventana y desde 256 con
+    ventana; con lote 1 y sin ventana no gana en ningún contexto (16 × 64 con 2048: 0,251 / 0,305; 4 × 64 con 2048: 0,121 / 0,301).
+- **Lectura:** en los productos de 128 filas o más el mejor CPU-mt (12 a 16 hilos) es 6 a 8 veces CPU-seq, y las copias de los pesos (de 0,75 a 16
+  MiB) fijan en la GPU un piso de 0,16 a 2,1 ms (5,2 en la corrida de 1 fila de 1024 → 4096) que un producto de 4 filas ya no alcanza a pagar contra CPU-mt; por eso el cruce con copias
+  del linear sube de 4 a 16 filas. La atención de prefill crece con el cuadrado de N y el cruce no se movió. La atención de decode de una
+  sola consulta lanza un bloque por cabeza (4 o 16), muy poco para llenar la GPU, mientras CPU-mt reparte esas mismas cabezas entre
+  hilos: con lote 1 empatan o gana la CPU; con lote 16 o 64 el kernel gana entre 3,3 y 118 veces. Las copias de la atención de decode miden
+  un uso que el motor no tiene: en `GpuEngine` la caché vive en la GPU y nunca se copia, así que para el motor la comparación que vale es
+  la del kernel. Que CPU-mt sea más lento que CPU-seq en los casos más chicos (la atención de decode con ventana, por ejemplo) es el
+  costo de despertar a los hilos (D28).
+- **Conclusión:** contando las copias, la GPU le gana a CPU-mt en el prefill desde unas 16 filas en los productos y 128 consultas en la
+  atención. En el decode de una sola petición el producto gana sólo porque los pesos ya están en la GPU, y la atención de una consulta
+  empata o pierde: lo que hace ganar al decode en la GPU es el lote (E37) y no un kernel más rápido.
+
 ## Pendientes de diseño
 
 - **Estado del muestreo por petición (servidor), resuelto en D40, D92 y D98:** `sample_requests` y
@@ -2593,17 +2906,19 @@ en el momento en que ocurre.
   chicos, D47), vocabularios mayores de 4096 (hoy lanza `std::invalid_argument`), memoria del host fijada
   (`cudaMallocHost`) y flujos para solapar las copias con el kernel, y las mediciones finales de E11 a E14 con la
   máquina quieta.
-- **Memoria de trabajo y caché para el lote (resuelto para la GPU en D55 y para el servidor en D92):** `GpuEngine` reserva
-  buffers de trabajo y un pool de huecos de KV una sola vez (D55), y el servidor tiene un pool de slots de KV reservado al
-  arrancar (D92). Falta en la CPU: `runLayers` pide sus vectores temporales en cada llamada.
+- **Memoria de trabajo y caché para el lote (resuelto en D55, D92 y D111):** `GpuEngine` reserva buffers de trabajo y un pool
+  de huecos de KV una sola vez (D55); el servidor tiene un pool de slots de KV reservado al arrancar (D92); y `CpuEngine` ya no
+  pide memoria en cada paso: un juego de buffers por hilo (D111). Queda abierto, y es chico: cada `Sampler` reserva sus
+  vectores de trabajo la primera vez que muestrea (una vez por petición) y `decodeStep` devuelve los logits por valor (una
+  reserva por paso).
 - **Comparación greedy con casi empates para CUDA (resuelto en D53):** la regla está en `tests/test_gpu_engine.cu`; falta
   usarla en la comparación con las salidas de PyTorch (`reference.json`) si se compara la GPU contra ellas directamente.
 - **Motor de GPU (D51, D54, D55):** mosaico de registros para el producto (4 x 4 salidas por hebra: el prefill de 1024 x 12 da
   0,6 TFLOP/s), atención de decode con las claves partidas entre bloques para una sola solicitud ("flash decoding", E17),
   atención de prefill con mosaicos de K y V compartidos entre consultas, memoria del host fijada y flujos para solapar las
   copias (E20), un anillo de `window` posiciones en la caché con ventana (D15), y las mediciones finales de E15 a E20 con la
-  máquina quieta (`--preliminary 0`). El muestreo de `GpuSampler` directo sobre `deviceLogits()` sin pasar por el host ya está
-  hecho (D110).
+  máquina quieta (`--preliminary 0`; los comandos están en `scripts/bench_ours.sh --gpu-engine`, D114). El muestreo de `GpuSampler`
+  directo sobre `deviceLogits()` sin pasar por el host ya está hecho (D110).
 
 ## Ideas de experimentos (para la bitácora)
 - Tamaño del catálogo: 512, 1024 y 2048.

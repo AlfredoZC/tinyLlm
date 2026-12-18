@@ -1,16 +1,18 @@
 scenario,case,mode,median,min,max,unit
-S1,"batch 1, context 32",eager,213.2727,71.5769,294.7165,ms/token
-S1,"batch 1, context 256",eager,14.4133,1.7982,32.7234,ms/token
-S2,"batch 1, context 2048",eager,187.0490,159.1788,249.2471,ms/token
-S2,"batch 16, context 2048",eager,859.4729,630.2817,1305.7041,ms/token
-S3,prompt 512,eager,1188.9672,888.4760,1832.1568,ms to first token
-S3,prompt 2048,eager,2567.5421,2237.6182,3009.9387,ms to first token
-S4,"N 512, full causal",eager,6.8294,4.1760,9.1206,ms
-S4,"N 512, window 128",eager,10.1077,7.9416,17.1746,ms
-S4,"N 1024, full causal",eager,13.4966,10.8826,17.3224,ms
-S4,"N 1024, window 128",eager,18.7034,14.1870,31.4615,ms
-S4,"N 2048, full causal",eager,30.4872,26.5770,32.0015,ms
-S4,"N 2048, window 128",eager,42.9216,41.0151,45.1501,ms
-S5,"top-p 0.9, vocab 1024, batch 1",eager,0.0778,0.0739,0.1015,ms
-S5,"top-p 0.9, vocab 1024, batch 64",eager,17.6049,11.5718,56.2924,ms
-S7,"16 clients, prompt 64, 64 new tokens",eager,352.4417,225.3500,509.2754,tokens/s
+S1,"batch 1, context 32",eager,5.4426,3.9362,73.8179,ms/token
+S1,"batch 1, context 256",eager,4.6189,2.9060,61.7650,ms/token
+S2,"batch 1, context 2048",eager,77.2778,29.7384,272.6128,ms/token
+S2,"batch 16, context 2048",eager,469.2471,280.4579,751.1922,ms/token
+S3,prompt 32,eager,208.3360,49.5971,601.7545,ms to first token
+S3,prompt 128,eager,665.4197,422.7293,1614.5466,ms to first token
+S3,prompt 512,eager,646.5799,489.7233,1834.0861,ms to first token
+S3,prompt 2048,eager,3300.8850,2395.8266,3611.2001,ms to first token
+S4,"N 512, full causal",eager,4.6649,2.7660,9.1006,ms
+S4,"N 512, window 128",eager,8.0658,7.2191,11.9831,ms
+S4,"N 1024, full causal",eager,12.0698,9.4984,18.9224,ms
+S4,"N 1024, window 128",eager,18.9501,15.7609,31.1337,ms
+S4,"N 2048, full causal",eager,30.7840,28.3371,33.1137,ms
+S4,"N 2048, window 128",eager,42.7337,39.0725,46.2560,ms
+S5,"top-p 0.9, vocab 1024, batch 1",eager,0.0717,0.0637,0.1689,ms
+S5,"top-p 0.9, vocab 1024, batch 64",eager,16.9151,13.8574,23.7964,ms
+S7,"16 clients, prompt 64, 64 new tokens",eager,567.9233,329.3075,1060.7571,tokens/s

@@ -1,9 +1,9 @@
-scenario,case,mode,median,min,max,unit,runs
-prefill,scale_768x6: prompt 32,cpu-seq,533.3602,522.1111,540.9101,ms to first token,10
-prefill,scale_768x6: prompt 128,cpu-seq,2145.5335,1939.7161,2206.7396,ms to first token,10
-prefill,scale_768x6: prompt 512,cpu-seq,8643.9654,8348.9147,8766.3687,ms to first token,10
-prefill,scale_768x6: prompt 2048,cpu-seq,36994.1123,36947.2410,37113.0938,ms to first token,3
-decode,"scale_768x6: batch 1, context 32",cpu-seq,17.6889,17.4921,18.1098,ms/token,10
-decode,"scale_768x6: batch 1, context 128",cpu-seq,18.2137,17.8786,24.0918,ms/token,10
-decode,"scale_768x6: batch 1, context 512",cpu-seq,19.3907,19.2751,19.9302,ms/token,10
-decode,"scale_768x6: batch 1, context 2048",cpu-seq,23.1151,22.5604,23.9198,ms/token,10
+scenario,case,mode,median,min,max,unit,runs,threads
+prefill,scale_768x6: prompt 32,cpu-seq,502.8507,501.6387,519.8310,ms to first token,10,1
+prefill,scale_768x6: prompt 128,cpu-seq,2058.2854,2007.9423,2071.7895,ms to first token,10,1
+prefill,scale_768x6: prompt 512,cpu-seq,8214.9722,8090.5040,8731.6600,ms to first token,10,1
+prefill,scale_768x6: prompt 2048,cpu-seq,35481.6250,35471.1332,35894.2934,ms to first token,3,1
+decode,"scale_768x6: batch 1, context 32",cpu-seq,16.9224,16.7445,17.1406,ms/token,10,1
+decode,"scale_768x6: batch 1, context 128",cpu-seq,17.1706,16.4372,18.6728,ms/token,10,1
+decode,"scale_768x6: batch 1, context 512",cpu-seq,18.0930,17.8676,18.7611,ms/token,10,1
+decode,"scale_768x6: batch 1, context 2048",cpu-seq,21.1966,20.9368,21.5125,ms/token,10,1

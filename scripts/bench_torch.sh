@@ -3,7 +3,7 @@
 #
 #   - GPU: eager and torch.compile, trained model (S1, S5, S7), the largest scaling model
 #     d_model 1024 x 12 layers (S2, S3, S4) and the tokenizer scenario (S6).
-#   - CPU: the same scenarios with 1, 2, 4, 8 and 16 threads, so each CPU-mt measurement of
+#   - CPU: the same scenarios with 1, 2, 4, 6, 8, 12 and 16 threads, so each CPU-mt measurement of
 #     the C++ engine can be compared at the same thread count.
 #
 # Every number is the median of 10 runs after 3 warm-up runs (bench_torch.py defaults).
@@ -79,7 +79,7 @@ run_measurement() {
 
 run_measurement cuda --trained "${trained_model}" --scale "${scale_model}" --corpus "${corpus}" --device cuda
 
-for threads in 1 2 4 8 16; do
+for threads in 1 2 4 6 8 12 16; do
   run_measurement "cpu_threads_${threads}" --trained "${trained_model}" --scale "${scale_model}" \
     --device cpu --threads "${threads}" --only S1,S2,S3,S4,S5,S7
 done

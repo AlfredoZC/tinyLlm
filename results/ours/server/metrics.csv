@@ -1,0 +1,10 @@
+scenario,case,mode,median,min,max,unit,runs,threads
+srv-metrics,"1 threads, 2 counters, wall time per update over all threads",atomic-seq_cst,7.9053,7.3457,8.7640,ns/update,10,1
+srv-metrics,"4 threads, 2 counters, wall time per update over all threads",atomic-seq_cst,19.3863,16.5981,27.3411,ns/update,10,4
+srv-metrics,"16 threads, 2 counters, wall time per update over all threads",atomic-seq_cst,26.2062,24.4234,28.4124,ns/update,10,16
+srv-metrics,"1 threads, 2 counters, wall time per update over all threads",atomic-relaxed,7.3687,7.2403,7.6490,ns/update,10,1
+srv-metrics,"4 threads, 2 counters, wall time per update over all threads",atomic-relaxed,26.4966,24.6896,30.2516,ns/update,10,4
+srv-metrics,"16 threads, 2 counters, wall time per update over all threads",atomic-relaxed,31.0016,30.6483,31.5787,ns/update,10,16
+srv-metrics,"1 threads, 2 counters, wall time per update over all threads",mutex,11.0044,10.4950,11.4934,ns/update,10,1
+srv-metrics,"4 threads, 2 counters, wall time per update over all threads",mutex,36.0754,34.2232,37.0624,ns/update,10,4
+srv-metrics,"16 threads, 2 counters, wall time per update over all threads",mutex,56.2579,52.6265,63.3755,ns/update,10,16

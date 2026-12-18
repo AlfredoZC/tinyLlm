@@ -32,13 +32,15 @@ def parse_args():
     p.add_argument("--runs", type=int, default=10)
     p.add_argument("--warmup", type=int, default=3)
     p.add_argument("--no-compile", action="store_true")
+    p.add_argument("--s7-prompt", type=int, default=64, help="prompt tokens of S7 (the scoreboard uses 64)")
+    p.add_argument("--s7-new", type=int, default=64, help="new tokens of S7 (the scoreboard uses 64)")
     p.add_argument("--only", default="S1,S2,S3,S4,S5,S6,S7")
     p.add_argument("--csv")
     return p.parse_args()
 
 
 def load(path, device):
-    ckpt = torch.load(path, map_location="cpu")
+    ckpt = torch.load(path, map_location="cpu", weights_only=True)
     model = TinyLLM(Config(**ckpt["config"]))
     model.load_state_dict(ckpt["model"])
     return model.to(device).eval()
@@ -182,17 +184,34 @@ def serving_scenario(model, clients, prompt_len, new_tokens, args, res):
     prompt_len = min(prompt_len, cfg.context - new_tokens)
     prompts = torch.randint(0, cfg.vocab_size, (clients, prompt_len), device=args.device)
 
-    def generate():
-        cache = model.new_cache(clients, args.device)
-        logits = model.prefill(prompts, cache)
-        for _ in range(new_tokens):
-            token = sample_top_p(logits[:, -1])
-            logits = model.decode_step(token, cache)
+    def make_generate(step):
+        def generate():
+            cache = model.new_cache(clients, args.device)
+            logits = model.prefill(prompts, cache)
+            for _ in range(new_tokens):
+                token = sample_top_p(logits[:, -1])
+                logits = step(token, cache)
+        return generate
 
-    med, lo, hi = median_ms(generate, args)
-    total = clients * new_tokens
-    res.add("S7", f"{clients} clients, prompt {prompt_len}, {new_tokens} new tokens", "eager",
-            (total / (med / 1e3), total / (hi / 1e3), total / (lo / 1e3)), "tokens/s")
+    modes = [("eager", model.decode_step)]
+    if args.device == "cuda" and not args.no_compile:
+        # The position of the cache is a Python int that changes at every step, so the compiled step is
+        # specialised once per position (prompt_len .. prompt_len + new_tokens). The warm-up runs pay for it.
+        import torch._dynamo as dynamo
+        dynamo.config.cache_size_limit = max(dynamo.config.cache_size_limit, 2 * new_tokens)
+        try:
+            modes.append(("compiled", torch.compile(model.decode_step, mode="reduce-overhead")))
+        except Exception as e:
+            print(f"  torch.compile unavailable: {e}")
+    for mode, step in modes:
+        try:
+            med, lo, hi = median_ms(make_generate(step), args)
+        except Exception as e:
+            print(f"  S7 {mode} failed: {e}")
+            continue
+        total = clients * new_tokens
+        res.add("S7", f"{clients} clients, prompt {prompt_len}, {new_tokens} new tokens", mode,
+                (total / (med / 1e3), total / (hi / 1e3), total / (lo / 1e3)), "tokens/s")
 
 
 def main():
@@ -214,7 +233,7 @@ def main():
             for batch in (1, 16):
                 decode_scenario("S2", scale, batch, scale.cfg.context, args, res)
         if scale and "S3" in only:
-            for n in (512, 2048):
+            for n in (32, 128, 512, 2048):  # the scoreboard asks for 512 and 2048; 32 and 128 match section 6.2
                 prefill_scenario(scale, n, args, res)
         if "S4" in only:
             cfg = scale.cfg if scale else Config(d_model=1024, n_heads=16, context=2048)
@@ -228,7 +247,7 @@ def main():
         if args.corpus and "S6" in only:
             tokenizer_scenario(args.corpus, trained.cfg.vocab_size if trained else 1024, args, res)
         if trained and "S7" in only:
-            serving_scenario(trained, 16, 64, 64, args, res)
+            serving_scenario(trained, 16, args.s7_prompt, args.s7_new, args, res)
     if args.csv:
         with open(args.csv, "w", newline="") as f:
             w = csv.writer(f)

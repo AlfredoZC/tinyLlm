@@ -1,14 +1,15 @@
-== engine_trained: load before 1.00 1.00 0.93
+== engine_trained: load before 1.00 1.00 2.81
+threads: 1 (cpu-seq)
 model trained: vocab 1024, d_model 256, 6 layers, 4 heads, context 256, window 0, 5077504 parameters
-  prefill trained: prompt 32                                   cpu-seq     median      51.7302 ms to first token  (min 49.9975, max 53.6937, 10 runs)
-  prefill trained: prompt 128                                  cpu-seq     median     206.2572 ms to first token  (min 201.8534, max 214.6401, 10 runs)
-  prefill trained: prompt 256                                  cpu-seq     median     425.9934 ms to first token  (min 419.1322, max 434.1588, 10 runs)
-  decode trained: batch 1, context 32                         cpu-seq     median       1.9524 ms/token  (min 1.8657, max 2.1824, 10 runs)
-  decode trained: batch 1, context 128                        cpu-seq     median       1.9697 ms/token  (min 1.9234, max 2.0482, 10 runs)
-  decode trained: batch 1, context 256                        cpu-seq     median       2.0850 ms/token  (min 2.0558, max 2.1923, 10 runs)
-  S1   batch 1, context 32                                  cpu-seq     median       1.9398 ms/token  (min 1.8901, max 2.3490, 10 runs)
-  S1   batch 1, context 256                                 cpu-seq     median       2.1482 ms/token  (min 2.1090, max 2.3102, 10 runs)
-  decode-nokv trained: batch 1, context 32                         cpu-seq-nokv median      52.6586 ms/token  (min 51.8771, max 54.6542, 10 runs)
-  decode-nokv trained: batch 1, context 128                        cpu-seq-nokv median     209.5887 ms/token  (min 207.3780, max 220.0576, 10 runs)
-  decode-nokv trained: batch 1, context 256                        cpu-seq-nokv median     422.8162 ms/token  (min 415.8639, max 426.8127, 10 runs)
-== engine_trained: load after 1.00 1.00 0.93
+  prefill trained: prompt 32                                   cpu-seq     median      50.6490 ms to first token  (min 49.9957, max 51.4847, 10 runs)
+  prefill trained: prompt 128                                  cpu-seq     median     201.7840 ms to first token  (min 195.7327, max 203.6937, 10 runs)
+  prefill trained: prompt 256                                  cpu-seq     median     409.2883 ms to first token  (min 405.2981, max 415.9688, 10 runs)
+  decode trained: batch 1, context 32                         cpu-seq     median       1.8294 ms/token  (min 1.7993, max 1.8899, 10 runs)
+  decode trained: batch 1, context 128                        cpu-seq     median       1.7714 ms/token  (min 1.6964, max 1.8709, 10 runs)
+  decode trained: batch 1, context 256                        cpu-seq     median       1.8852 ms/token  (min 1.8233, max 2.6599, 10 runs)
+  S1   batch 1, context 32                                  cpu-seq     median       1.6809 ms/token  (min 1.6522, max 1.8960, 10 runs)
+  S1   batch 1, context 256                                 cpu-seq     median       2.0700 ms/token  (min 2.0117, max 2.1274, 10 runs)
+  decode-nokv trained: batch 1, context 32                         cpu-seq-nokv median      50.1447 ms/token  (min 49.0951, max 50.9969, 10 runs)
+  decode-nokv trained: batch 1, context 128                        cpu-seq-nokv median     201.4226 ms/token  (min 198.9871, max 204.2753, 10 runs)
+  decode-nokv trained: batch 1, context 256                        cpu-seq-nokv median     408.8102 ms/token  (min 397.1961, max 413.2270, 10 runs)
+== engine_trained: load after 1.00 1.00 2.77

@@ -1,6 +1,7 @@
 == nokv_scale_512x6: load before 1.00 1.00 1.00
+threads: 1 (cpu-seq)
 model scale_512x6: vocab 1024, d_model 512, 6 layers, 8 heads, context 2048, window 0, 20509696 parameters
-  decode-nokv scale_512x6: batch 1, context 32                     cpu-seq-nokv median     220.6164 ms/token  (min 217.9662, max 227.9284, 10 runs)
-  decode-nokv scale_512x6: batch 1, context 128                    cpu-seq-nokv median     901.4595 ms/token  (min 894.6395, max 955.8252, 10 runs)
-  decode-nokv scale_512x6: batch 1, context 512                    cpu-seq-nokv median    3746.4580 ms/token  (min 3631.2373, max 3794.7644, 10 runs)
+  decode-nokv scale_512x6: batch 1, context 32                     cpu-seq-nokv median     218.3128 ms/token  (min 212.4202, max 220.7192, 10 runs)
+  decode-nokv scale_512x6: batch 1, context 128                    cpu-seq-nokv median     853.4050 ms/token  (min 843.7466, max 879.0369, 10 runs)
+  decode-nokv scale_512x6: batch 1, context 512                    cpu-seq-nokv median    3602.0446 ms/token  (min 3508.6451, max 3611.0061, 10 runs)
 == nokv_scale_512x6: load after 1.00 1.00 1.00

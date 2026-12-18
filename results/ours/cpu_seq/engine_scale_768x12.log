@@ -1,11 +1,12 @@
-== engine_scale_768x12: load before 1.00 1.00 1.00
+== engine_scale_768x12: load before 1.00 1.00 1.70
+threads: 1 (cpu-seq)
 model scale_768x12: vocab 1024, d_model 768, 12 layers, 12 heads, context 2048, window 0, 87479808 parameters
-  prefill scale_768x12: prompt 32                              cpu-seq     median    1061.3547 ms to first token  (min 1046.6106, max 1083.7966, 10 runs)
-  prefill scale_768x12: prompt 128                             cpu-seq     median    4229.5990 ms to first token  (min 4183.9944, max 4288.3341, 10 runs)
-  prefill scale_768x12: prompt 512                             cpu-seq     median   17300.9687 ms to first token  (min 17086.2269, max 17436.8123, 7 runs)
-  prefill scale_768x12: prompt 2048                            cpu-seq     median   74011.8142 ms to first token  (min 73866.9979, max 74148.2427, 3 runs)
-  decode scale_768x12: batch 1, context 32                    cpu-seq     median      35.6832 ms/token  (min 35.0501, max 36.5070, 10 runs)
-  decode scale_768x12: batch 1, context 128                   cpu-seq     median      36.4980 ms/token  (min 36.0340, max 37.6170, 10 runs)
-  decode scale_768x12: batch 1, context 512                   cpu-seq     median      38.1038 ms/token  (min 37.3799, max 39.1662, 10 runs)
-  decode scale_768x12: batch 1, context 2048                  cpu-seq     median      45.8873 ms/token  (min 43.7752, max 49.8196, 10 runs)
-== engine_scale_768x12: load after 1.00 1.00 1.00
+  prefill scale_768x12: prompt 32                              cpu-seq     median    1021.3920 ms to first token  (min 1008.7277, max 1039.7910, 10 runs)
+  prefill scale_768x12: prompt 128                             cpu-seq     median    4044.5703 ms to first token  (min 4019.5875, max 4132.6205, 10 runs)
+  prefill scale_768x12: prompt 512                             cpu-seq     median   16540.7963 ms to first token  (min 16331.4955, max 16691.7515, 7 runs)
+  prefill scale_768x12: prompt 2048                            cpu-seq     median   71206.6054 ms to first token  (min 70669.1846, max 71434.6212, 3 runs)
+  decode scale_768x12: batch 1, context 32                    cpu-seq     median      34.5845 ms/token  (min 33.6493, max 35.0555, 10 runs)
+  decode scale_768x12: batch 1, context 128                   cpu-seq     median      35.1956 ms/token  (min 33.8038, max 37.5132, 10 runs)
+  decode scale_768x12: batch 1, context 512                   cpu-seq     median      36.4771 ms/token  (min 36.2664, max 39.7435, 10 runs)
+  decode scale_768x12: batch 1, context 2048                  cpu-seq     median      43.4253 ms/token  (min 42.2216, max 44.2338, 10 runs)
+== engine_scale_768x12: load after 1.00 1.00 1.36

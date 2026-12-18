@@ -1,0 +1,7 @@
+scenario,case,mode,median,min,max,unit,runs,threads
+S2,"scale_1024x12: batch 16, context 2048",gpu-naive,63.1130,63.0473,63.2786,ms/step,10,1
+batch,"scale_1024x12: batch 16, context 2048",gpu-naive,253.5134,252.8501,253.7778,tokens/s,10,1
+batch,"scale_1024x12: batch 16, context 2048",gpu-naive-kv-memory,3072.0000,3072.0000,3072.0000,MiB,1,1
+S2,"scale_1024x12: batch 16, context 2048",gpu-opt,29.8892,29.7971,29.9394,ms/step,10,1
+batch,"scale_1024x12: batch 16, context 2048",gpu-opt,535.3100,534.4129,536.9657,tokens/s,10,1
+batch,"scale_1024x12: batch 16, context 2048",gpu-opt-kv-memory,3072.0000,3072.0000,3072.0000,MiB,1,1

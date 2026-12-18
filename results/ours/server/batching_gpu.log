@@ -1,0 +1,16 @@
+== batching_gpu: load before 1.04 1.90 3.53
+
+batching (clients = max batch, 32 tokens per request)
+  srv-batch max-batch=1 throughput                               gpu         median    1931.5038 tokens/s  (min 1443.6680, max 2013.6060, 10 runs)
+  srv-batch max-batch=1 mean batch                               gpu         median       1.0000 requests  (min 1.0000, max 1.0000, 10 runs)
+  srv-batch max-batch=1 KV cache memory                          gpu         median       3.0000 MiB  (min 3.0000, max 3.0000, 1 runs)
+  srv-batch max-batch=4 throughput                               gpu         median    6725.9083 tokens/s  (min 4478.8323, max 7237.0083, 10 runs)
+  srv-batch max-batch=4 mean batch                               gpu         median       3.9365 requests  (min 3.8750, max 4.0000, 10 runs)
+  srv-batch max-batch=4 KV cache memory                          gpu         median      12.0000 MiB  (min 12.0000, max 12.0000, 1 runs)
+  srv-batch max-batch=16 throughput                              gpu         median   14844.3814 tokens/s  (min 13685.3439, max 15430.0806, 10 runs)
+  srv-batch max-batch=16 mean batch                              gpu         median      15.5000 requests  (min 15.5000, max 15.5000, 10 runs)
+  srv-batch max-batch=16 KV cache memory                         gpu         median      48.0000 MiB  (min 48.0000, max 48.0000, 1 runs)
+  srv-batch max-batch=64 throughput                              gpu         median   23918.2272 tokens/s  (min 21556.6134, max 24833.5107, 10 runs)
+  srv-batch max-batch=64 mean batch                              gpu         median      62.0000 requests  (min 62.0000, max 62.0000, 10 runs)
+  srv-batch max-batch=64 KV cache memory                         gpu         median     192.0000 MiB  (min 192.0000, max 192.0000, 1 runs)
+== batching_gpu: load after 1.03 1.87 3.51

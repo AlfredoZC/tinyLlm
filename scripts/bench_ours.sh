@@ -35,22 +35,248 @@
 # number of logical CPUs of the i7-13620H and must be in the sweep: with no free core, one hiccup of the system
 # makes all the workers wait (decisiones.md, E2). BENCH_THREADS=N measures a single count.
 #
-# Usage: scripts/bench_ours.sh [--plan-only] [--sweep]
+# GPU parts (a build with -DUSE_CUDA=ON in build-bench-cuda, results in results/ours/<group>/; the commands and what each
+# mode runs are described above run_gpu_modes below):
+#   scripts/bench_ours.sh --gpu-engine | --gpu-sampling | --server | --gpu-tokenizer | --gpu | --all   [--plan-only] [--smoke]
+#
+# Usage: scripts/bench_ours.sh [--plan-only] [--sweep] [--gpu-engine] [--gpu-sampling] [--server] [--gpu-tokenizer] [--gpu] [--all] [--smoke]
 # Environment: BENCH_BUDGET_SECONDS (default 150), BENCH_OUT_DIR (default results/ours/cpu_seq), BENCH_ONLY (group filter),
-#              BENCH_THREADS (CPU threads of the engine and the tokenizer groups, default 1).
+#              BENCH_THREADS (CPU threads of the engine and the tokenizer groups, default 1),
+#              BENCH_CUDA_BUILD_DIR (default build-bench-cuda), BENCH_GPU_OUT_ROOT (default results/ours),
+#              BENCH_PRELIMINARY (GPU modes: 1 marks the rows as preliminary, default 0).
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 plan_only=0
 sweep=0
+smoke=0
+run_all=0
+gpu_modes=()
+add_gpu_mode() {
+  local mode
+  for mode in "$@"; do
+    local present=0 existing
+    for existing in "${gpu_modes[@]+"${gpu_modes[@]}"}"; do
+      [[ "${existing}" == "${mode}" ]] && present=1
+    done
+    (( present )) || gpu_modes+=("${mode}")
+  done
+}
 for argument in "$@"; do
   case "${argument}" in
     --plan-only) plan_only=1 ;;
     --sweep) sweep=1 ;;
-    *) echo "usage: $0 [--plan-only] [--sweep]" >&2; exit 2 ;;
+    --smoke) smoke=1 ;;
+    --all) run_all=1 ;;
+    --gpu) add_gpu_mode gpu_engine gpu_sampling server gpu_tokenizer ;;
+    --gpu-engine) add_gpu_mode gpu_engine ;;
+    --gpu-sampling) add_gpu_mode gpu_sampling ;;
+    --server) add_gpu_mode server ;;
+    --gpu-tokenizer) add_gpu_mode gpu_tokenizer ;;
+    *) echo "usage: $0 [--plan-only] [--sweep] [--gpu-engine] [--gpu-sampling] [--server] [--gpu-tokenizer] [--gpu] [--all] [--smoke]" >&2; exit 2 ;;
   esac
 done
+if (( smoke )) && (( ! run_all )) && (( ${#gpu_modes[@]} == 0 )); then
+  echo "error: --smoke goes with a GPU mode (--gpu-engine, --gpu-sampling, --server, --gpu-tokenizer or --gpu)" >&2
+  exit 2
+fi
+
+wait_for_quiet_machine() {
+  local waited=0
+  while awk '{exit !($1 >= 2.5)}' /proc/loadavg; do
+    if (( waited >= 1800 )); then
+      echo "warning: load still $(cut -d' ' -f1 /proc/loadavg) after 30 min, measuring anyway" >&2
+      return
+    fi
+    sleep 10
+    waited=$((waited + 10))
+  done
+}
+
+# ---- GPU modes (a build with -DUSE_CUDA=ON in build-bench-cuda) ----
+# Each mode runs the benchmark programs of its part with --runs 10 --warmup 3 (the median of 10 runs or more, assignment
+# 6.2) and writes one CSV and one log per group into results/ours/<directory>/ (BENCH_GPU_OUT_ROOT replaces
+# results/ours). Groups are "name|program|arguments". With --plan-only only the commands are printed.
+#   --gpu-engine    results/ours/gpu_engine/     bench_gpu_engine: kernels, linear dispatch, prefill/decode/no-KV/batch/PCIe on the
+#                                                trained model, prefill/decode on the 1024x12 model and on its two window models
+#   --gpu-sampling  results/ours/gpu_sampling/   bench_sampling --device gpu: top-p and greedy, naive and optimized, and the steps
+#   --server        results/ours/server/         bench_server: concurrency, batching and the metrics counters, on the CPU and the GPU
+#   --gpu-tokenizer results/ours/gpu_tokenizer/  bench_tokenizer --device gpu, naive and optimized, and reference/bench_hf_tokenizer.py
+#                                                (Hugging Face tokenizers; BENCH_PYTHON, default ~/venvs/tinyllm/bin/python)
+#   --gpu           the four above
+#   --all           cpu_seq (no option), the thread sweep (--sweep) and --gpu, one after another
+#   --smoke         with a GPU mode: one run per case, tiny sizes, output in a temporary directory that is deleted:
+#                   proves that every command starts and writes its CSV, and measures nothing.
+# BENCH_PRELIMINARY=1 passes --preliminary 1 to the programs that have it (their scenario names then get a "prelim"
+# mark); the default is the final measurement, which needs an idle machine: the script waits for the load average to
+# drop, like the CPU groups.
+gpu_groups_for() {
+  # $1 = mode; prints the groups of that mode. Arguments are words on purpose (no quoting inside).
+  local prelim="--preliminary ${BENCH_PRELIMINARY:-0}"
+  case "$1" in
+    gpu_engine)
+      echo "kernels|bench_gpu_engine|--part kernels --cpu 1 ${prelim}"
+      echo "kernels_cpu_mt|bench_gpu_engine|--part kernels --impl none --cpu 0 --cpu-mt 2,4,6,8,12,16 ${prelim}"
+      echo "linear_dispatch|bench_gpu_engine|--part linear ${prelim}"
+      echo "trained|bench_gpu_engine|--export export/trained --part prefill,decode,nokv,batch,pcie ${prelim}"
+      echo "scale_1024x12|bench_gpu_engine|--export export/scale_1024x12 --part prefill,decode,nokv,batch,pcie --lengths 32,128,512,2048 ${prelim}"
+      echo "window_w128|bench_gpu_engine|--export export/scale_1024x12_w128 --part prefill,decode --lengths 128,512,2048 ${prelim}"
+      echo "window_w512|bench_gpu_engine|--export export/scale_1024x12_w512 --part prefill,decode --lengths 128,512,2048 ${prelim}"
+      ;;
+    gpu_sampling)
+      echo "topp_naive|bench_sampling|--device gpu --impl naive --sampling topp --vocabs 256,1024,4096 --batches 1,4,16,64 --runs 30"
+      echo "topp_optimized|bench_sampling|--device gpu --impl optimized --sampling topp --vocabs 256,1024,4096 --batches 1,4,16,64 --runs 30"
+      echo "greedy_naive|bench_sampling|--device gpu --impl naive --sampling greedy --vocabs 256,1024,4096 --batches 1,4,16,64 --runs 30"
+      echo "greedy_optimized|bench_sampling|--device gpu --impl optimized --sampling greedy --vocabs 256,1024,4096 --batches 1,4,16,64 --runs 30"
+      echo "steps|bench_sampling|--device gpu --sampling steps --vocabs 256,1024,4096 --batches 1,64 --runs 30"
+      ;;
+    server)
+      echo "metrics|bench_server|--only metrics ${prelim}"
+      echo "concurrency_cpu|bench_server|--device cpu --only concurrency ${prelim}"
+      echo "batching_cpu|bench_server|--device cpu --only batching ${prelim}"
+      echo "concurrency_gpu|bench_server|--device gpu --only concurrency ${prelim}"
+      echo "batching_gpu|bench_server|--device gpu --only batching ${prelim}"
+      ;;
+    gpu_tokenizer)
+      echo "naive|bench_tokenizer|--device gpu --impl naive"
+      echo "optimized|bench_tokenizer|--device gpu --impl optimized"
+      # the Hugging Face library, for the comparison of the report (needs the venv: BENCH_PYTHON, default ~/venvs/tinyllm/bin/python)
+      echo "hf_reference|python:reference/bench_hf_tokenizer.py|"
+      ;;
+  esac
+}
+
+# Arguments appended after a group's own (later options win) in --smoke mode: the smallest sizes that still start every part.
+smoke_arguments() {
+  # $1 = mode, $2 = group name
+  case "$1" in
+    gpu_engine) echo "--lengths 32 --batches 1,4 --batch-context 16 --ops layer_norm --preliminary 1" ;;
+    gpu_sampling) echo "--vocabs 256 --batches 1,4" ;;
+    server) echo "--tokens 4 --preliminary 1" ;;
+    gpu_tokenizer)
+      if [[ "$2" == "hf_reference" ]]; then echo "--corpus ${smoke_corpus} --skip-noregex"; else echo "--corpus ${smoke_corpus}"; fi ;;
+  esac
+}
+
+run_gpu_modes() {
+  local cuda_build_dir="${BENCH_CUDA_BUILD_DIR:-build-bench-cuda}"
+  local out_root="${BENCH_GPU_OUT_ROOT:-results/ours}"
+  local max_runs_gpu=10 warmup_gpu=3 smoke_dir=""
+  if (( smoke )); then
+    max_runs_gpu=1
+    warmup_gpu=0
+    smoke_dir="$(mktemp -d)"
+    out_root="${smoke_dir}"
+    # a corpus of 20 KB: the whole one takes minutes per training run
+    smoke_corpus="${smoke_dir}/corpus_small.txt"
+    head -c 20000 data/corpus.txt > "${smoke_corpus}"
+  fi
+  for needed in data/corpus.txt data/tokenizer/merges.txt export/trained/weights.bin export/scale_1024x12/weights.bin \
+                export/scale_1024x12_w128/weights.bin export/scale_1024x12_w512/weights.bin data/val.bin; do
+    if [[ ! -s "${needed}" ]]; then
+      echo "error: ${needed} not found (run scripts/train_model.sh and scripts/export_scaling.sh)" >&2
+      exit 1
+    fi
+  done
+  if ! command -v nvcc >/dev/null 2>&1 && [[ -x /usr/local/cuda/bin/nvcc ]]; then
+    export PATH="/usr/local/cuda/bin:${PATH}"
+  fi
+  if (( ! plan_only )); then
+    echo "== building (Release, CUDA) in ${cuda_build_dir}"
+    cmake -S . -B "${cuda_build_dir}" -DCMAKE_BUILD_TYPE=Release -DUSE_CUDA=ON > /dev/null
+    cmake --build "${cuda_build_dir}" --target bench_gpu_engine bench_sampling bench_server bench_tokenizer -j 4 > /dev/null
+  fi
+  local mode group name executable arguments directory
+  for mode in "${gpu_modes[@]}"; do
+    case "${mode}" in
+      gpu_engine|gpu_sampling|gpu_tokenizer) directory="${out_root}/${mode}" ;;
+      server) directory="${out_root}/server" ;;
+    esac
+    echo "==== ${mode} -> ${directory}"
+    if (( ! plan_only )); then
+      mkdir -p "${directory}"
+      rm -f "${directory}"/*.csv "${directory}"/*.log
+      {
+        echo "date: $(date -Iseconds)"
+        echo "gpu: $(nvidia-smi --query-gpu=name,driver_version --format=csv,noheader 2>/dev/null || echo unknown)"
+        echo "cpu: $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | sed 's/^ //')"
+        echo "os: $(uname -sr)"
+        echo "nvcc: $(nvcc --version 2>/dev/null | tail -1 || echo unknown)"
+        echo "build type: Release, USE_CUDA=ON"
+        echo "commit: $(git rev-parse --short HEAD 2>/dev/null || echo unknown)$(git diff --quiet 2>/dev/null || echo ' (with uncommitted changes)')"
+        echo "runs: ${max_runs_gpu} after ${warmup_gpu} warm-up (the server benchmark and the --runs of a group may differ: see the runs column)"
+        echo "preliminary: ${BENCH_PRELIMINARY:-0}  smoke: ${smoke}"
+      } > "${directory}/environment.txt"
+    fi
+    local first=1
+    while IFS='|' read -r name executable arguments; do
+      if [[ -n "${BENCH_ONLY:-}" && ! "${name}" =~ ${BENCH_ONLY} ]]; then
+        continue
+      fi
+      local extra=""
+      (( smoke )) && extra="$(smoke_arguments "${mode}" "${name}")"
+      # --runs / --warmup first: a group that sets its own --runs (the sampling ones) keeps it; smoke overrides everything.
+      local run_options="--runs ${max_runs_gpu} --warmup ${warmup_gpu}"
+      echo "== ${mode}/${name}: ${executable} ${run_options} ${arguments} ${extra}"
+      if (( plan_only )); then
+        continue
+      fi
+      (( smoke )) || wait_for_quiet_machine
+      echo "== ${name}: load before $(cut -d' ' -f1-3 /proc/loadavg)" | tee "${directory}/${name}.log"
+      local smoke_run_options=""
+      (( smoke )) && smoke_run_options="--runs 1 --warmup 0"
+      local command=("${cuda_build_dir}/${executable}")
+      if [[ "${executable}" == python:* ]]; then
+        command=("${BENCH_PYTHON:-${HOME}/venvs/tinyllm/bin/python}" "${executable#python:}")
+      fi
+      # shellcheck disable=SC2086  # the arguments are words on purpose
+      "${command[@]}" ${run_options} ${arguments} ${extra} ${smoke_run_options} \
+          --csv "${directory}/${name}.csv" 2>&1 | scripts/sanitize_paths.sh | tee -a "${directory}/${name}.log"
+      echo "== ${name}: load after $(cut -d' ' -f1-3 /proc/loadavg)" | tee -a "${directory}/${name}.log"
+      if [[ ! -s "${directory}/${name}.csv" ]]; then
+        echo "error: ${executable} (${name}) wrote no CSV" >&2
+        exit 1
+      fi
+    done < <(gpu_groups_for "${mode}")
+    if (( ! plan_only )); then
+      # One table per directory: the header once, then the rows of each file.
+      local csv
+      : > "${directory}/all.csv"
+      for csv in "${directory}"/*.csv; do
+        [[ "${csv}" == "${directory}/all.csv" ]] && continue
+        if [[ ! -s "${directory}/all.csv" ]]; then
+          head -1 "${csv}" > "${directory}/all.csv"
+        fi
+        tail -n +2 "${csv}" >> "${directory}/all.csv"
+      done
+      echo "== done: ${directory}/all.csv"
+    fi
+  done
+  if [[ -n "${smoke_dir}" ]]; then
+    rm -rf "${smoke_dir}"
+  fi
+}
+
+if (( run_all )); then
+  if (( smoke )); then
+    echo "error: --smoke does not combine with --all" >&2
+    exit 2
+  fi
+  plan_option=()
+  (( plan_only )) && plan_option=(--plan-only)
+  echo "==== all: cpu_seq"
+  "$0" "${plan_option[@]+"${plan_option[@]}"}"
+  echo "==== all: thread sweep"
+  "$0" --sweep "${plan_option[@]+"${plan_option[@]}"}"
+  echo "==== all: GPU"
+  "$0" --gpu "${plan_option[@]+"${plan_option[@]}"}"
+  exit 0
+fi
+if (( ${#gpu_modes[@]} > 0 )); then
+  run_gpu_modes
+  exit 0
+fi
 
 sweep_threads=(1 2 4 6 8 12 16)
 sweep_dir="results/ours/cpu_mt"
@@ -143,18 +369,6 @@ cmake --build "${build_dir}" --target bench_tokenizer bench_engine bench_samplin
 mkdir -p "${out_dir}"
 plan_dir="$(mktemp -d)"
 trap 'rm -rf "${plan_dir}"' EXIT
-
-wait_for_quiet_machine() {
-  local waited=0
-  while awk '{exit !($1 >= 2.5)}' /proc/loadavg; do
-    if (( waited >= 1800 )); then
-      echo "warning: load still $(cut -d' ' -f1 /proc/loadavg) after 30 min, measuring anyway" >&2
-      return
-    fi
-    sleep 10
-    waited=$((waited + 10))
-  done
-}
 
 # Phase 1: one run of every case (probe), then the plan of runs per case.
 echo "== phase 1: probe (one run per case) and plan, budget ${budget_seconds} s per case"

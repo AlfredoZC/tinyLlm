@@ -1,0 +1,45 @@
+profile,item,count,total_ms,avg_ms,pct_of_window
+ours_b1,range:decode,63,34.302,0.5445,62.0
+ours_b1,range:prefill,1,16.084,16.0841,29.1
+ours_b1,range:sample,64,2.671,0.0417,4.8
+ours_b1,range:tokenize,1,0.040,0.0396,0.1
+ours_b1,cuda kernel launches (CPU side),4038,27.285,0.0068,49.3
+ours_b1,cuda memcpy calls (CPU side),128,2.559,0.0200,4.6
+ours_b1,cuda synchronize calls (CPU side),64,18.547,0.2898,33.5
+ours_b1,window (first prefill start to last decode/sample end),1,55.306,55.306,100.0
+ours_b16,range:decode,5248,4394.559,0.8374,72.7
+ours_b16,range:prefill,1312,1004.639,0.7657,16.6
+ours_b16,cuda kernel launches (CPU side),426981,1612.552,0.0038,26.7
+ours_b16,cuda memcpy calls (CPU side),20112,316.895,0.0158,5.2
+ours_b16,cuda synchronize calls (CPU side),12389,3691.976,0.2980,61.1
+ours_b16,window (first prefill start to last decode/sample end),1,6044.894,6044.894,100.0
+torch_eager_b1,range:cub::DeviceScan::InclusiveScan,64,1.176,0.0184,0.4
+torch_eager_b1,range:decode,64,260.652,4.0727,88.6
+torch_eager_b1,range:prefill,1,4.589,4.5889,1.6
+torch_eager_b1,range:sample,64,27.934,0.4365,9.5
+torch_eager_b1,cuda kernel launches (CPU side),13356,80.113,0.0060,27.2
+torch_eager_b1,cuda memcpy calls (CPU side),604,5.544,0.0092,1.9
+torch_eager_b1,cuda synchronize calls (CPU side),0,0.000,0.0000,0.0
+torch_eager_b1,window (first prefill start to last decode/sample end),1,294.205,294.205,100.0
+torch_eager_b16,range:decode,64,256.159,4.0025,88.2
+torch_eager_b16,range:prefill,1,4.632,4.6320,1.6
+torch_eager_b16,range:sample,64,28.531,0.4458,9.8
+torch_eager_b16,cuda kernel launches (CPU side),12281,77.517,0.0063,26.7
+torch_eager_b16,cuda memcpy calls (CPU side),464,4.681,0.0101,1.6
+torch_eager_b16,cuda synchronize calls (CPU side),0,0.000,0.0000,0.0
+torch_eager_b16,window (first prefill start to last decode/sample end),1,290.513,290.513,100.0
+torch_compiled_b1,range:cub::DeviceScan::InclusiveScan,64,1.130,0.0176,0.7
+torch_compiled_b1,range:decode,64,139.843,2.1850,81.4
+torch_compiled_b1,range:prefill,1,4.738,4.7377,2.8
+torch_compiled_b1,range:sample,64,26.319,0.4112,15.3
+torch_compiled_b1,cuda kernel launches (CPU side),6748,36.906,0.0055,21.5
+torch_compiled_b1,cuda memcpy calls (CPU side),268,2.060,0.0077,1.2
+torch_compiled_b1,cuda synchronize calls (CPU side),0,0.000,0.0000,0.0
+torch_compiled_b1,window (first prefill start to last decode/sample end),1,171.778,171.778,100.0
+torch_compiled_b16,range:decode,64,161.849,2.5289,81.7
+torch_compiled_b16,range:prefill,1,4.297,4.2970,2.2
+torch_compiled_b16,range:sample,64,30.960,0.4837,15.6
+torch_compiled_b16,cuda kernel launches (CPU side),7209,44.905,0.0062,22.7
+torch_compiled_b16,cuda memcpy calls (CPU side),128,1.433,0.0112,0.7
+torch_compiled_b16,cuda synchronize calls (CPU side),0,0.000,0.0000,0.0
+torch_compiled_b16,window (first prefill start to last decode/sample end),1,198.154,198.154,100.0

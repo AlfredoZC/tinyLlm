@@ -1,0 +1,27 @@
+scenario,case,mode,median,min,max,unit,runs,threads
+tokenizer,"BPE training, 256 merges (vocab 512), 3.9 MB",cpu-seq,686.2189,680.1440,701.3135,ms,10,1
+tokenizer,"BPE training, 512 merges (vocab 768), 3.9 MB",cpu-seq,1346.1929,1283.4403,1375.1366,ms,10,1
+S6,"BPE training, 768 merges (vocab 1024), 3.9 MB",cpu-seq,2901.0004,2842.5794,3038.6271,ms,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-seq,699.6561,692.5369,704.6500,ms,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-seq,5.6325,5.5926,5.6904,MB/s,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-seq,1833540.9169,1820546.4015,1852389.2801,tokens/s,10,1
+prefill,trained: prompt 32,cpu-seq,49.4902,47.8147,50.1644,ms to first token,10,1
+prefill,trained: prompt 128,cpu-seq,197.8757,195.2359,201.2541,ms to first token,10,1
+prefill,trained: prompt 256,cpu-seq,408.1876,398.3832,412.8790,ms to first token,10,1
+decode,"trained: batch 1, context 32",cpu-seq,1.7485,1.7079,1.7951,ms/token,10,1
+decode,"trained: batch 1, context 128",cpu-seq,1.8842,1.8219,1.9690,ms/token,10,1
+decode,"trained: batch 1, context 256",cpu-seq,2.2227,2.1228,2.4931,ms/token,10,1
+S1,"batch 1, context 32",cpu-seq,1.8743,1.8263,2.0741,ms/token,10,1
+S1,"batch 1, context 256",cpu-seq,2.0776,2.0133,2.2707,ms/token,10,1
+decode-nokv,"trained: batch 1, context 32",cpu-seq-nokv,50.8353,49.3446,54.3398,ms/token,10,1
+decode-nokv,"trained: batch 1, context 128",cpu-seq-nokv,198.6001,194.9942,202.2968,ms/token,10,1
+decode-nokv,"trained: batch 1, context 256",cpu-seq-nokv,392.3224,388.1723,400.3504,ms/token,10,1
+prefill,scale_1024x12: prompt 32,cpu-seq,1904.2855,1863.8474,1939.3738,ms to first token,10,1
+prefill,scale_1024x12: prompt 128,cpu-seq,7530.8337,7489.7979,7675.6321,ms to first token,10,1
+S3,prompt 512,cpu-seq,30582.2771,30436.3116,30733.8353,ms to first token,3,1
+S3,prompt 2048,cpu-seq,129716.8609,129563.4143,129842.9586,ms to first token,3,1
+decode,"scale_1024x12: batch 1, context 32",cpu-seq,61.9283,59.9783,67.9728,ms/token,10,1
+decode,"scale_1024x12: batch 1, context 128",cpu-seq,62.4537,59.7760,65.3715,ms/token,10,1
+decode,"scale_1024x12: batch 1, context 512",cpu-seq,64.9567,62.8015,66.1728,ms/token,10,1
+decode,"scale_1024x12: batch 1, context 2048",cpu-seq,73.7861,73.2437,74.9753,ms/token,10,1
+S2,"batch 1, context 2048",cpu-seq,73.5379,73.1895,74.9756,ms/token,10,1

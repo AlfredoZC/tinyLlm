@@ -65,6 +65,9 @@ Never load a `.pt` checkpoint from a source you do not trust: PyTorch checkpoint
 | 7. PyTorch timings | `scripts/bench_torch.sh` | `results/torch/` |
 | 8. Our timings | `scripts/bench_ours.sh` | `results/ours/cpu_seq/` |
 | 8b. CPU thread sweep | `scripts/bench_ours.sh --sweep` | `results/ours/cpu_mt/` |
+| 8c. GPU parts | `scripts/bench_ours.sh --gpu` (or `--gpu-engine`, `--gpu-sampling`, `--server`, `--gpu-tokenizer`; `--all` runs 8, 8b and 8c; `--smoke` is a tiny run that measures nothing) | `results/ours/gpu_engine/`, `gpu_sampling/`, `server/`, `gpu_tokenizer/` |
+| 8d. Scoreboard S1 to S7 | `python scripts/make_scoreboard.py` | `results/scoreboard.csv` |
+| 8e. Profiles (nsys, ncu, roofline) | `scripts/profile_gpu.sh` | `results/profiles/` (raw files in `results/profiles/raw/`, not versioned) |
 
 The logs written to `results/` pass through `scripts/sanitize_paths.sh`, which replaces the repository path with `<repo>` and the home folder with `~`.
 

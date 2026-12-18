@@ -1,16 +1,18 @@
 scenario,case,mode,median,min,max,unit
-S1,"batch 1, context 32",eager,1.7730,1.4325,2.2986,ms/token
-S1,"batch 1, context 256",eager,2.1198,1.7858,4.9577,ms/token
-S2,"batch 1, context 2048",eager,19.5053,18.4648,21.0964,ms/token
-S2,"batch 16, context 2048",eager,109.7218,97.5441,129.7687,ms/token
-S3,prompt 512,eager,456.4770,430.0266,474.1346,ms to first token
-S3,prompt 2048,eager,2114.4145,2070.8385,2192.1247,ms to first token
-S4,"N 512, full causal",eager,3.2179,2.8198,5.2228,ms
-S4,"N 512, window 128",eager,4.8695,3.4174,5.1745,ms
-S4,"N 1024, full causal",eager,8.9593,8.5164,12.8648,ms
-S4,"N 1024, window 128",eager,11.5344,9.9986,13.6354,ms
-S4,"N 2048, full causal",eager,27.5539,26.1193,30.8799,ms
-S4,"N 2048, window 128",eager,46.7132,39.9651,50.2839,ms
-S5,"top-p 0.9, vocab 1024, batch 1",eager,0.0726,0.0654,0.0891,ms
-S5,"top-p 0.9, vocab 1024, batch 64",eager,2.4109,2.2832,2.5648,ms
-S7,"16 clients, prompt 64, 64 new tokens",eager,3668.8304,3352.5154,3848.5501,tokens/s
+S1,"batch 1, context 32",eager,1.5911,1.3616,2.3929,ms/token
+S1,"batch 1, context 256",eager,1.8190,1.6388,2.3857,ms/token
+S2,"batch 1, context 2048",eager,18.7839,17.6971,21.1809,ms/token
+S2,"batch 16, context 2048",eager,98.7426,85.9641,111.0541,ms/token
+S3,prompt 32,eager,44.6404,41.4922,49.4443,ms to first token
+S3,prompt 128,eager,124.1402,115.6685,150.8051,ms to first token
+S3,prompt 512,eager,442.4485,420.2317,460.5480,ms to first token
+S3,prompt 2048,eager,2130.8343,2093.6248,2157.3988,ms to first token
+S4,"N 512, full causal",eager,2.8964,2.4338,3.6737,ms
+S4,"N 512, window 128",eager,3.4376,2.6978,5.2450,ms
+S4,"N 1024, full causal",eager,8.1466,8.0600,9.1892,ms
+S4,"N 1024, window 128",eager,11.2906,10.1070,17.8578,ms
+S4,"N 2048, full causal",eager,27.9073,23.9019,29.5798,ms
+S4,"N 2048, window 128",eager,42.6649,38.0712,44.1212,ms
+S5,"top-p 0.9, vocab 1024, batch 1",eager,0.0614,0.0497,0.1294,ms
+S5,"top-p 0.9, vocab 1024, batch 64",eager,2.5326,2.4295,2.6627,ms
+S7,"16 clients, prompt 64, 64 new tokens",eager,3778.6096,3617.2163,3943.1138,tokens/s

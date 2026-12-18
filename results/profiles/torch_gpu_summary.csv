@@ -1,0 +1,5 @@
+profile,window_ms,gpu_kernels,kernel_busy_ms,kernel_plus_copy_busy_ms,gpu_busy_pct,gpu_idle_pct,top_kernels
+torch_eager_b1,362.415,13356,32.592,33.471,9.2,90.8,"fmha_cutlassF_f32_aligned_64x64_rf_sm80(PyTorchMemEffAttenti 6.96 ms; ampere_sgemm_128x32_tn 5.51 ms; std::enable_if<!(false), void>::type internal::gemvx::kernel 5.28 ms"
+torch_eager_b16,311.116,12281,52.853,53.275,17.1,82.9,fmha_cutlassF_f32_aligned_64x64_rf_sm80(PyTorchMemEffAttenti 21.51 ms; ampere_sgemm_32x32_sliced1x4_tn 10.61 ms; void at::native::(anonymous namespace)::vectorized_layer_nor 2.86 ms
+torch_compiled_b1,246.575,6749,20.360,20.751,8.4,91.6,"fmha_cutlassF_f32_aligned_64x64_rf_sm80(PyTorchMemEffAttenti 6.95 ms; ampere_sgemm_128x32_tn 2.73 ms; std::enable_if<!(false), void>::type internal::gemvx::kernel 2.20 ms"
+torch_compiled_b16,259.888,7209,41.842,41.962,16.1,83.9,"fmha_cutlassF_f32_aligned_64x64_rf_sm80(PyTorchMemEffAttenti 19.11 ms; void gemmSN_TN_kernel<float, 128, 16, 2, 4, 8, 9, false, cub 6.96 ms; ampere_sgemm_32x32_sliced1x4_tn 6.54 ms"

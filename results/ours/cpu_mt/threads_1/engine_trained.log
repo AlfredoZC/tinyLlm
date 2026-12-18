@@ -1,0 +1,15 @@
+== engine_trained: load before 1.02 1.01 1.00
+threads: 1 (cpu-seq)
+model trained: vocab 1024, d_model 256, 6 layers, 4 heads, context 256, window 0, 5077504 parameters
+  prefill trained: prompt 32                                   cpu-seq     median      49.4902 ms to first token  (min 47.8147, max 50.1644, 10 runs)
+  prefill trained: prompt 128                                  cpu-seq     median     197.8757 ms to first token  (min 195.2359, max 201.2541, 10 runs)
+  prefill trained: prompt 256                                  cpu-seq     median     408.1876 ms to first token  (min 398.3832, max 412.8790, 10 runs)
+  decode trained: batch 1, context 32                         cpu-seq     median       1.7485 ms/token  (min 1.7079, max 1.7951, 10 runs)
+  decode trained: batch 1, context 128                        cpu-seq     median       1.8842 ms/token  (min 1.8219, max 1.9690, 10 runs)
+  decode trained: batch 1, context 256                        cpu-seq     median       2.2227 ms/token  (min 2.1228, max 2.4931, 10 runs)
+  S1   batch 1, context 32                                  cpu-seq     median       1.8743 ms/token  (min 1.8263, max 2.0741, 10 runs)
+  S1   batch 1, context 256                                 cpu-seq     median       2.0776 ms/token  (min 2.0133, max 2.2707, 10 runs)
+  decode-nokv trained: batch 1, context 32                         cpu-seq-nokv median      50.8353 ms/token  (min 49.3446, max 54.3398, 10 runs)
+  decode-nokv trained: batch 1, context 128                        cpu-seq-nokv median     198.6001 ms/token  (min 194.9942, max 202.2968, 10 runs)
+  decode-nokv trained: batch 1, context 256                        cpu-seq-nokv median     392.3224 ms/token  (min 388.1723, max 400.3504, 10 runs)
+== engine_trained: load after 1.01 1.01 1.00

@@ -1,0 +1,13 @@
+scenario,case,mode,median,min,max,unit,runs,threads
+srv-batch,max-batch=1 throughput,cpu-across-8,451.2925,445.2780,456.9679,tokens/s,10,8
+srv-batch,max-batch=1 mean batch,cpu-across-8,1.0000,1.0000,1.0000,requests,10,8
+srv-batch,max-batch=1 KV cache memory,cpu-across-8,3.0000,3.0000,3.0000,MiB,1,8
+srv-batch,max-batch=4 throughput,cpu-across-8,1354.0205,1248.6557,1428.0380,tokens/s,10,8
+srv-batch,max-batch=4 mean batch,cpu-across-8,3.8750,3.8750,3.9365,requests,10,8
+srv-batch,max-batch=4 KV cache memory,cpu-across-8,12.0000,12.0000,12.0000,MiB,1,8
+srv-batch,max-batch=16 throughput,cpu-across-8,2092.9591,1985.8408,2117.7325,tokens/s,10,8
+srv-batch,max-batch=16 mean batch,cpu-across-8,15.5000,15.5000,15.5000,requests,10,8
+srv-batch,max-batch=16 KV cache memory,cpu-across-8,48.0000,48.0000,48.0000,MiB,1,8
+srv-batch,max-batch=64 throughput,cpu-across-8,2603.6568,2464.7112,2653.6862,tokens/s,10,8
+srv-batch,max-batch=64 mean batch,cpu-across-8,62.9841,62.9841,62.9841,requests,10,8
+srv-batch,max-batch=64 KV cache memory,cpu-across-8,192.0000,192.0000,192.0000,MiB,1,8

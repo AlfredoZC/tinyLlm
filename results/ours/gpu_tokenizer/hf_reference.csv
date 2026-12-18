@@ -1,0 +1,10 @@
+scenario,case,mode,median,min,max,unit,runs,threads
+tokenizer,"BPE training, 256 merges (vocab 512), 3.9 MB",hf-bytelevel-regex,1127.43,1011.61,1134.74,ms,3,1
+tokenizer,"BPE training, 512 merges (vocab 768), 3.9 MB",hf-bytelevel-regex,1262.44,1237.02,1318.94,ms,3,1
+S6,"BPE training, 768 merges (vocab 1024), 3.9 MB",hf-bytelevel-regex,1474.91,1393.07,1546.82,ms,3,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",hf-bytelevel-regex,1440.06,1415.05,1547.52,ms,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",hf-bytelevel-regex,2.73656,2.54654,2.78494,MB/s,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",hf-bytelevel-regex,966995,899849,984091,tokens/s,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",hf-ourmerges-noregex,1610.36,1547.34,1662.31,ms,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",hf-ourmerges-noregex,2.44717,2.37069,2.54683,MB/s,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",hf-ourmerges-noregex,796622,771728,829066,tokens/s,10,1

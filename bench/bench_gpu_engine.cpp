@@ -1,12 +1,16 @@
 // Benchmarks of the GPU engine (labels GPU-naive and GPU-opt) for the report: kernel by kernel, prefill, decode,
 // batching and the PCIe copies. A build with -DUSE_CUDA=ON is needed (without it the kernels run emulated with
-// threads and the times mean nothing, so the program refuses to start).
+// threads and the times mean nothing, so the program refuses to start; the only exception is --impl none with
+// --part kernels, which runs nothing on the GPU).
 //
-//   bench_gpu_engine [--part kernels,linear,prefill,decode,nokv,batch,pcie] [--impl both|naive|optimized]
+//   bench_gpu_engine [--part kernels,linear,prefill,decode,nokv,batch,pcie] [--impl both|naive|optimized|none]
 //                    [--export export/trained] [--val data/val.bin] [--lengths 32,128,512,2048]
 //                    [--batches 1,4,16,64] [--batch-context 128] [--ops linear,attention,...] [--cpu 1]
-//                    [--runs 10] [--warmup 3] [--csv PATH] [--probe 0|1] [--case-runs key=N,...]
-//                    [--preliminary 1]
+//                    [--cpu-mt 2,4,8,...] [--runs 10] [--warmup 3] [--csv PATH] [--probe 0|1]
+//                    [--case-runs key=N,...] [--preliminary 1]
+//
+// --impl none (only with --part kernels) skips every GPU row, so the CPU rows (--cpu, --cpu-mt) can be measured
+// alone, without timing the GPU again.
 //
 // Parts (default kernels,prefill,decode,batch,pcie):
 //   kernels  every kernel family of gpu_ops.h, Naive and Optimized, on a ladder of sizes from tiny to the largest of
@@ -14,7 +18,13 @@
 //            CUDA events and gpu-<impl>-e2e is the call from the host including the copy of every input to the device
 //            and of the result back (steady_clock). With --cpu 1 (default) the same operation runs on the CPU
 //            (mode cpu-seq, the functions of cpu_ops.h) so the crossover size reads straight from the table. <impl>
-//            is naive or opt.
+//            is naive or opt. With --cpu-mt LIST (thread counts, default none) the operations that have a parallel
+//            version in cpu_ops_mt.h (linear, unembed, attention, attention_prefill) also get a row cpu-mt-<T> per
+//            thread count T, with T in the threads column, so the crossover against CPU-mt reads from the table
+//            too. The other operations (embedding, layer_norm, conv, conv_decode, gelu, residual_add) stay
+//            sequential in the CPU-mt engine by design, so for those CPU-mt is CPU-seq and they get no cpu-mt row.
+//            Before timing, every cpu-mt case is run once sequentially and once in parallel on the same inputs and
+//            the outputs must be bit-identical (cpu_ops_mt.h guarantees it); otherwise the program stops with an error.
 //   linear   the Optimized linear with the warp-per-output kernel and with the tiled one for 1 to 8 rows (E16).
 //   prefill  time to first token of a prompt of L tokens on the model of --export (scenario S3 on scale_1024x12).
 //   decode   ms per token with the KV cache at context L (scenarios S1 and S2 add the sampling on the CPU and are
@@ -35,20 +45,24 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <exception>
 #include <functional>
 #include <memory>
 #include <random>
 #include <set>
+#include <stdexcept>
 #include <sstream>
 #include <string>
 #include <vector>
 
 #include "bench_common.h"
 #include "model/cpu_ops.h"
+#include "model/cpu_ops_mt.h"
 #include "model/gpu_engine.h"
 #include "model/kernels/gpu_ops.h"
 #include "model/weights.h"
+#include "parallel/thread_pool.h"
 #include "tokenizer/bpe_tokenizer.h"
 
 namespace {
@@ -68,15 +82,17 @@ struct Options {
   std::vector<int> batches = {1, 4, 16, 64};
   int batchContext = 128;
   std::string ops;  // empty: every kernel family
+  std::vector<int> cpuMt;  // thread counts of the CPU-mt rows; empty: none
   bool cpu = true;
   bool preliminary = true;
 };
 
 [[noreturn]] void printUsageAndExit() {
   std::fprintf(stderr,
-               "usage: bench_gpu_engine [--part kernels,linear,prefill,decode,nokv,batch,pcie] [--impl both|naive|optimized]\n"
+               "usage: bench_gpu_engine [--part kernels,linear,prefill,decode,nokv,batch,pcie] [--impl both|naive|optimized|none]\n"
                "                        [--export DIR] [--val PATH] [--lengths L,L,...] [--batches B,B,...]\n"
-               "                        [--batch-context L] [--ops op,op,...] [--cpu 0|1] [--preliminary 0|1]\n"
+               "                        [--batch-context L] [--ops op,op,...] [--cpu 0|1] [--cpu-mt T,T,...]\n"
+               "                        [--preliminary 0|1]\n"
                "                        [--runs N] [--warmup N] [--csv PATH] [--probe 0|1] [--case-runs key=N,...]\n");
   std::exit(2);
 }
@@ -94,6 +110,41 @@ std::vector<int> parseList(const std::string& text) {
   }
   if (values.empty()) {
     throw std::invalid_argument("empty list");
+  }
+  return values;
+}
+
+// Thread counts of --cpu-mt: every item must be digits only, from 1 to 1024 (an empty item, a sign, a space or a
+// letter is an error, unlike parseList, which lets atoi turn text into 0 and misses a trailing comma). One pool per
+// item lives for the whole run, so a repeated count is refused and the counts together may not pass 1024 threads.
+std::vector<int> parseThreadList(const std::string& text) {
+  constexpr long MAX_TOTAL_THREADS = 1024;
+  std::vector<int> values;
+  long total = 0;
+  size_t begin = 0;
+  while (true) {
+    const size_t end = text.find(',', begin);
+    const std::string item = text.substr(begin, end == std::string::npos ? std::string::npos : end - begin);
+    const bool digitsOnly = !item.empty() && item.size() <= 4 &&
+                            std::all_of(item.begin(), item.end(), [](char c) { return c >= '0' && c <= '9'; });
+    const long value = digitsOnly ? std::strtol(item.c_str(), nullptr, 10) : 0;
+    if (!digitsOnly || value < 1 || value > 1024) {
+      throw std::invalid_argument("--cpu-mt: bad thread count '" + item +
+                                  "' (expected whole numbers from 1 to 1024 separated by commas)");
+    }
+    if (std::find(values.begin(), values.end(), static_cast<int>(value)) != values.end()) {
+      throw std::invalid_argument("--cpu-mt: thread count " + item + " is repeated");
+    }
+    total += value;
+    if (total > MAX_TOTAL_THREADS) {
+      throw std::invalid_argument("--cpu-mt: the thread counts add up to more than " +
+                                  std::to_string(MAX_TOTAL_THREADS) + " threads (one pool per count runs at once)");
+    }
+    values.push_back(static_cast<int>(value));
+    if (end == std::string::npos) {
+      break;
+    }
+    begin = end + 1;
   }
   return values;
 }
@@ -128,6 +179,9 @@ std::vector<GpuImpl> implsOf(const Options& options) {
   if (options.implChoice == "optimized") {
     return {GpuImpl::Optimized};
   }
+  if (options.implChoice == "none") {
+    return {};
+  }
   return {GpuImpl::Naive, GpuImpl::Optimized};
 }
 
@@ -136,8 +190,8 @@ class Rows {
  public:
   Rows(const Options& options) : options_(options) {}
   void add(const std::string& scenario, const std::string& caseText, const std::string& mode, const Stats& stats,
-           const std::string& unit) {
-    table_.add(options_.preliminary ? scenario + "-prelim" : scenario, caseText, mode, stats, unit, 1);
+           const std::string& unit, int threads = 1) {
+    table_.add(options_.preliminary ? scenario + "-prelim" : scenario, caseText, mode, stats, unit, threads);
     table_.appendToCsv(options_.common.csvPath);
   }
 
@@ -289,6 +343,106 @@ CpuCase buildCpuCase(const std::string& op, const tinyllm::GpuOpShape& s) {
   return c;
 }
 
+// The CPU-mt version of a kernel case: the sequential and the parallel function of cpu_ops_mt.h on the same inputs
+// (same buffers and seeds as buildCpuCase). `exec` takes the pool so one set of buffers serves every thread count
+// (the attention inputs of the largest cases are over a gigabyte). Empty `exec`: the operation has no parallel
+// version.
+struct CpuMtCase {
+  std::function<void(bool parallel, tinyllm::ThreadPool& pool)> exec;
+  std::function<std::vector<float>&()> output;
+  double work = 0.0;
+};
+
+// maxThreads is the largest pool that will run the case: it sizes the scores scratch of attention_parallel.
+CpuMtCase buildCpuMtCase(const std::string& op, const tinyllm::GpuOpShape& s, size_t maxThreads) {
+  auto buffers = std::make_shared<CpuBuffers>();
+  const size_t rows = static_cast<size_t>(s.rows);
+  const size_t in = static_cast<size_t>(s.in);
+  const size_t out = static_cast<size_t>(s.out);
+  CpuMtCase c;
+  if (op == "linear" || op == "unembed") {
+    // Same as buildCpuCase: unembed is timed as a linear without bias, so the work is identical. unembed_parallel
+    // is a matrix-vector product (one row only), it would not cover the cases with several rows.
+    std::vector<float>& x = buffers->add(rows * in, 1);
+    std::vector<float>& w = buffers->add(out * in, 2);
+    std::vector<float>& b = buffers->add(out, 3);
+    std::vector<float>& y = buffers->add(rows * out, 4);
+    const bool bias = op == "linear";
+    c.exec = [buffers, &x, &w, &b, &y, s, bias](bool parallel, tinyllm::ThreadPool& pool) {
+      const float* biasData = bias ? b.data() : nullptr;
+      if (s.rows == 1) {
+        if (parallel) {
+          tinyllm::linear_vector_parallel(pool, x.data(), w.data(), biasData, y.data(), s.in, s.out);
+        } else {
+          tinyllm::linear_vector_sequential(x.data(), w.data(), biasData, y.data(), s.in, s.out);
+        }
+      } else if (parallel) {
+        tinyllm::linear_parallel(pool, x.data(), w.data(), biasData, y.data(), s.rows, s.in, s.out);
+      } else {
+        tinyllm::linear_sequential(x.data(), w.data(), biasData, y.data(), s.rows, s.in, s.out);
+      }
+    };
+    c.output = [buffers, &y]() -> std::vector<float>& { return y; };
+    c.work = static_cast<double>(rows * in * out);
+  } else if (op == "attention" || op == "attention_prefill") {
+    const bool prefill = op == "attention_prefill";
+    const int queries = prefill ? s.rows : s.batch;
+    const int d_model = s.num_heads * s.head_dim;
+    const size_t cacheFloats = static_cast<size_t>(prefill ? 1 : s.batch) * s.num_heads * s.context * s.head_dim;
+    std::vector<float>& q = buffers->add(static_cast<size_t>(queries) * d_model, 1);
+    std::vector<float>& k = buffers->add(cacheFloats, 2);
+    std::vector<float>& v = buffers->add(cacheFloats, 3);
+    std::vector<float>& out_ = buffers->add(static_cast<size_t>(queries) * d_model, 4);
+    // attention_parallel needs pool.size() * (first_query_position + num_queries) floats: context for a decode
+    // step (position context - 1, one query) and rows == context for a prefill (position 0). The sequential
+    // function needs context + 1.
+    std::vector<float>& scores = buffers->add(maxThreads * static_cast<size_t>(s.context) + 1, 5);
+    c.exec = [buffers, &q, &k, &v, &out_, &scores, s, prefill, d_model](bool parallel, tinyllm::ThreadPool& pool) {
+      const size_t slotFloats = static_cast<size_t>(s.num_heads) * s.context * s.head_dim;
+      if (prefill) {
+        if (parallel) {
+          tinyllm::attention_parallel(pool, q.data(), k.data(), v.data(), out_.data(), scores.data(), s.rows, 0,
+                                      s.context, s.num_heads, s.head_dim, s.window);
+        } else {
+          tinyllm::attention_sequential(q.data(), k.data(), v.data(), out_.data(), scores.data(), s.rows, 0, s.context,
+                                        s.num_heads, s.head_dim, s.window);
+        }
+        return;
+      }
+      for (int r = 0; r < s.batch; ++r) {
+        const float* qr = &q[static_cast<size_t>(r) * d_model];
+        const float* kr = &k[static_cast<size_t>(r) * slotFloats];
+        const float* vr = &v[static_cast<size_t>(r) * slotFloats];
+        float* outr = &out_[static_cast<size_t>(r) * d_model];
+        if (parallel) {
+          tinyllm::attention_parallel(pool, qr, kr, vr, outr, scores.data(), 1, s.context - 1, s.context, s.num_heads,
+                                      s.head_dim, s.window);
+        } else {
+          tinyllm::attention_sequential(qr, kr, vr, outr, scores.data(), 1, s.context - 1, s.context, s.num_heads,
+                                        s.head_dim, s.window);
+        }
+      }
+    };
+    c.output = [buffers, &out_]() -> std::vector<float>& { return out_; };
+    c.work = 2.0 * queries * s.num_heads * s.head_dim * (prefill ? s.context / 2.0 : s.context);
+  }
+  return c;
+}
+
+// Runs the case sequentially and in parallel (not timed) and requires bit-identical outputs.
+void requireSameOutput(const CpuMtCase& c, tinyllm::ThreadPool& pool, const std::string& text, int threads) {
+  std::vector<float>& output = c.output();
+  c.exec(false, pool);
+  const std::vector<float> expected = output;
+  std::fill(output.begin(), output.end(), 12345.0f);  // a parallel version that skips an element would show
+  c.exec(true, pool);
+  if (output.size() != expected.size() ||
+      std::memcmp(output.data(), expected.data(), expected.size() * sizeof(float)) != 0) {
+    throw std::runtime_error("cpu-mt-" + std::to_string(threads) + " gives a different result than cpu-seq in case '" +
+                             text + "'");
+  }
+}
+
 std::string shapeText(const std::string& op, const tinyllm::GpuOpShape& s) {
   std::string text = op + " ";
   if (op == "linear" || op == "unembed") {
@@ -377,7 +531,7 @@ std::vector<tinyllm::GpuOpShape> shapesOf(const std::string& op) {
     }
   } else if (op == "attention_prefill") {
     for (const int heads : {4, 16}) {
-      for (const int rows : {32, 128, 256, 512, 2048}) {
+      for (const int rows : {32, 128, 256, 512, 1024, 2048}) {
         for (const int window : {0, 128}) {
           if (window > 0 && rows <= window) {
             continue;
@@ -398,6 +552,13 @@ std::vector<tinyllm::GpuOpShape> shapesOf(const std::string& op) {
 
 void benchKernels(const Options& options, Rows& rows) {
   const CommonOptions& common = options.common;
+  // One pool per thread count, created once and reused by every case (a pool starts its workers when it is built).
+  std::vector<std::unique_ptr<tinyllm::ThreadPool>> pools;
+  size_t maxThreads = 1;
+  for (const int threads : options.cpuMt) {
+    pools.push_back(std::make_unique<tinyllm::ThreadPool>(static_cast<size_t>(threads)));
+    maxThreads = std::max(maxThreads, static_cast<size_t>(threads));
+  }
   for (const std::string& op : tinyllm::gpu_op_names()) {
     if (!options.ops.empty() && !contains(options.ops, op)) {
       continue;
@@ -440,6 +601,18 @@ void benchKernels(const Options& options, Rows& rows) {
         const int cpuRuns = cpuCase.work > 5e8 ? 3 : runs;
         const Stats stats = tinyllm::bench::measure(cpuCase.run, 1, cpuRuns);
         rows.add("kernel", text, "cpu-seq", stats, "ms");
+      }
+      if (!pools.empty() && !common.probe) {
+        const CpuMtCase mtCase = buildCpuMtCase(op, shape, maxThreads);
+        if (mtCase.exec) {
+          const int mtRuns = mtCase.work > 5e8 ? 3 : runs;  // same rule as cpu-seq
+          for (size_t i = 0; i < pools.size(); ++i) {
+            tinyllm::ThreadPool& pool = *pools[i];
+            requireSameOutput(mtCase, pool, text, options.cpuMt[i]);
+            const Stats stats = tinyllm::bench::measure([&] { mtCase.exec(true, pool); }, 1, mtRuns);
+            rows.add("kernel", text, "cpu-mt-" + std::to_string(options.cpuMt[i]), stats, "ms", options.cpuMt[i]);
+          }
+        }
       }
     }
   }
@@ -720,7 +893,7 @@ int main(int argumentCount, char** arguments) {
       if (name == "--part") {
         options.parts = value;
       } else if (name == "--impl") {
-        if (value != "both" && value != "naive" && value != "optimized") {
+        if (value != "both" && value != "naive" && value != "optimized" && value != "none") {
           printUsageAndExit();
         }
         options.implChoice = value;
@@ -743,17 +916,33 @@ int main(int argumentCount, char** arguments) {
         options.ops = value;
       } else if (name == "--cpu") {
         options.cpu = std::atoi(value.c_str()) != 0;
+      } else if (name == "--cpu-mt") {
+        try {
+          options.cpuMt = parseThreadList(value);
+        } catch (const std::invalid_argument& error) {
+          std::fprintf(stderr, "%s\n", error.what());
+          return 2;
+        }
       } else if (name == "--preliminary") {
         options.preliminary = std::atoi(value.c_str()) != 0;
       } else if (!tinyllm::bench::parseCommonOption(name, value, options.common)) {
         printUsageAndExit();
       }
     }
+    // --impl none runs nothing on the GPU, so the "emulated kernels" warning does not apply: the CPU rows are the same
+    // in any build. It only makes sense for the kernels part (the other parts are all GPU measurements).
+    const bool gpuFree = options.implChoice == "none";
+    if (gpuFree && options.parts != "kernels") {
+      std::fprintf(stderr, "error: --impl none only works with --part kernels\n");
+      return 2;
+    }
 #ifndef USE_CUDA
-    std::fprintf(stderr,
-                 "error: bench_gpu_engine needs a build with -DUSE_CUDA=ON (without it the kernels run emulated with "
-                 "threads and the times mean nothing)\n");
-    return 2;
+    if (!gpuFree) {
+      std::fprintf(stderr,
+                   "error: bench_gpu_engine needs a build with -DUSE_CUDA=ON (without it the kernels run emulated with "
+                   "threads and the times mean nothing)\n");
+      return 2;
+    }
 #endif
     if (options.preliminary) {
       std::printf("PRELIMINARY: these times were taken while other work used the machine. Final numbers need an idle "

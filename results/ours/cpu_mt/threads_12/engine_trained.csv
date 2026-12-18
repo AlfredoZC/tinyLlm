@@ -1,0 +1,12 @@
+scenario,case,mode,median,min,max,unit,runs,threads
+prefill,trained: prompt 32,cpu-mt-12,14.0180,13.1337,14.7045,ms to first token,10,12
+prefill,trained: prompt 128,cpu-mt-12,42.3641,40.5925,43.8657,ms to first token,10,12
+prefill,trained: prompt 256,cpu-mt-12,78.8979,78.1625,107.7121,ms to first token,10,12
+decode,"trained: batch 1, context 32",cpu-mt-12,2.0420,1.9040,2.4661,ms/token,10,12
+decode,"trained: batch 1, context 128",cpu-mt-12,2.0450,1.9528,2.1161,ms/token,10,12
+decode,"trained: batch 1, context 256",cpu-mt-12,2.2262,2.0301,2.4827,ms/token,10,12
+S1,"batch 1, context 32",cpu-mt-12,1.9556,1.8936,2.3105,ms/token,10,12
+S1,"batch 1, context 256",cpu-mt-12,2.1645,2.0692,2.2972,ms/token,10,12
+decode-nokv,"trained: batch 1, context 32",cpu-mt-12-nokv,12.3792,12.0400,12.8829,ms/token,10,12
+decode-nokv,"trained: batch 1, context 128",cpu-mt-12-nokv,41.5206,40.7058,42.0720,ms/token,10,12
+decode-nokv,"trained: batch 1, context 256",cpu-mt-12-nokv,81.0372,80.3533,83.0729,ms/token,10,12

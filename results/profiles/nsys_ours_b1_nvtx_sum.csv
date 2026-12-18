@@ -1,0 +1,5 @@
+Time (%),Total Time (ns),Instances,Avg (ns),Med (ns),Min (ns),Max (ns),StdDev (ns),Style,Range
+64.6,34301850,63,544473.8,505234.0,392940,857170,108119.8,PushPop,:decode
+30.3,16084148,1,16084148.0,16084148.0,16084148,16084148,0.0,PushPop,:prefill
+5.0,2671199,64,41737.5,40796.0,38984,56790,3305.7,PushPop,:sample
+0.1,39559,1,39559.0,39559.0,39559,39559,0.0,PushPop,:tokenize

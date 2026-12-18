@@ -1,0 +1,82 @@
+scenario,case,mode,median,min,max,unit,runs,threads
+srv-batch,max-batch=1 throughput,cpu-seq,444.5368,429.8645,446.0620,tokens/s,10,1
+srv-batch,max-batch=1 mean batch,cpu-seq,1.0000,1.0000,1.0000,requests,10,1
+srv-batch,max-batch=1 KV cache memory,cpu-seq,3.0000,3.0000,3.0000,MiB,1,1
+srv-batch,max-batch=4 throughput,cpu-seq,446.7220,441.5719,454.3125,tokens/s,10,1
+srv-batch,max-batch=4 mean batch,cpu-seq,3.9058,3.8750,4.0000,requests,10,1
+srv-batch,max-batch=4 KV cache memory,cpu-seq,12.0000,12.0000,12.0000,MiB,1,1
+srv-batch,max-batch=16 throughput,cpu-seq,448.2832,420.8795,451.7876,tokens/s,10,1
+srv-batch,max-batch=16 mean batch,cpu-seq,15.5000,15.5000,15.7460,requests,10,1
+srv-batch,max-batch=16 KV cache memory,cpu-seq,48.0000,48.0000,48.0000,MiB,1,1
+srv-batch,max-batch=64 throughput,cpu-seq,445.7336,437.9546,448.8375,tokens/s,10,1
+srv-batch,max-batch=64 mean batch,cpu-seq,62.9841,62.0000,62.9841,requests,10,1
+srv-batch,max-batch=64 KV cache memory,cpu-seq,192.0000,192.0000,192.0000,MiB,1,1
+srv-batch,max-batch=1 throughput,gpu,1931.5038,1443.6680,2013.6060,tokens/s,10,1
+srv-batch,max-batch=1 mean batch,gpu,1.0000,1.0000,1.0000,requests,10,1
+srv-batch,max-batch=1 KV cache memory,gpu,3.0000,3.0000,3.0000,MiB,1,1
+srv-batch,max-batch=4 throughput,gpu,6725.9083,4478.8323,7237.0083,tokens/s,10,1
+srv-batch,max-batch=4 mean batch,gpu,3.9365,3.8750,4.0000,requests,10,1
+srv-batch,max-batch=4 KV cache memory,gpu,12.0000,12.0000,12.0000,MiB,1,1
+srv-batch,max-batch=16 throughput,gpu,14844.3814,13685.3439,15430.0806,tokens/s,10,1
+srv-batch,max-batch=16 mean batch,gpu,15.5000,15.5000,15.5000,requests,10,1
+srv-batch,max-batch=16 KV cache memory,gpu,48.0000,48.0000,48.0000,MiB,1,1
+srv-batch,max-batch=64 throughput,gpu,23918.2272,21556.6134,24833.5107,tokens/s,10,1
+srv-batch,max-batch=64 mean batch,gpu,62.0000,62.0000,62.0000,requests,10,1
+srv-batch,max-batch=64 KV cache memory,gpu,192.0000,192.0000,192.0000,MiB,1,1
+srv-conc,clients=1 throughput,cpu-seq,444.4061,399.6415,450.3780,tokens/s,10,1
+srv-conc,clients=1 latency p50,cpu-seq,73.3306,71.6246,82.3230,ms,10,1
+srv-conc,clients=1 latency p95,cpu-seq,77.9954,75.4060,88.3672,ms,10,1
+srv-conc,clients=1 mean batch,cpu-seq,1.0000,1.0000,1.0000,requests,10,1
+srv-conc,clients=4 throughput,cpu-seq,448.8175,437.7472,453.5457,tokens/s,10,1
+srv-conc,clients=4 latency p50,cpu-seq,285.0376,282.0656,292.2796,ms,10,1
+srv-conc,clients=4 latency p95,cpu-seq,294.1098,292.0058,301.6225,ms,10,1
+srv-conc,clients=4 mean batch,cpu-seq,3.8750,3.8750,4.0000,requests,10,1
+srv-conc,clients=16 throughput,cpu-seq,439.8184,413.2815,444.6166,tokens/s,10,1
+srv-conc,clients=16 latency p50,cpu-seq,1156.9448,1149.7956,1236.7271,ms,10,1
+srv-conc,clients=16 latency p95,cpu-seq,1195.1257,1165.3913,1253.2736,ms,10,1
+srv-conc,clients=16 mean batch,cpu-seq,15.5000,15.5000,15.7460,requests,10,1
+srv-conc,clients=1 throughput,gpu,1736.6683,1383.8407,2038.3267,tokens/s,10,1
+srv-conc,clients=1 latency p50,gpu,18.5900,15.0633,23.4967,ms,10,1
+srv-conc,clients=1 latency p95,gpu,22.2835,18.3670,25.6493,ms,10,1
+srv-conc,clients=1 mean batch,gpu,1.0000,1.0000,1.0000,requests,10,1
+srv-conc,clients=4 throughput,gpu,6545.4046,4929.8197,7283.2733,tokens/s,10,1
+srv-conc,clients=4 latency p50,gpu,19.1877,17.2710,25.8997,ms,10,1
+srv-conc,clients=4 latency p95,gpu,21.0841,17.9921,29.8718,ms,10,1
+srv-conc,clients=4 mean batch,gpu,3.9365,3.8750,3.9365,requests,10,1
+srv-conc,clients=16 throughput,gpu,14485.3503,12085.9008,15259.9613,tokens/s,10,1
+srv-conc,clients=16 latency p50,gpu,34.9395,32.7806,41.9052,ms,10,1
+srv-conc,clients=16 latency p95,gpu,38.6282,34.2996,45.2471,ms,10,1
+srv-conc,clients=16 mean batch,gpu,15.5000,15.5000,15.7460,requests,10,1
+srv-metrics,"1 threads, 2 counters, wall time per update over all threads",atomic-seq_cst,7.9053,7.3457,8.7640,ns/update,10,1
+srv-metrics,"4 threads, 2 counters, wall time per update over all threads",atomic-seq_cst,19.3863,16.5981,27.3411,ns/update,10,4
+srv-metrics,"16 threads, 2 counters, wall time per update over all threads",atomic-seq_cst,26.2062,24.4234,28.4124,ns/update,10,16
+srv-metrics,"1 threads, 2 counters, wall time per update over all threads",atomic-relaxed,7.3687,7.2403,7.6490,ns/update,10,1
+srv-metrics,"4 threads, 2 counters, wall time per update over all threads",atomic-relaxed,26.4966,24.6896,30.2516,ns/update,10,4
+srv-metrics,"16 threads, 2 counters, wall time per update over all threads",atomic-relaxed,31.0016,30.6483,31.5787,ns/update,10,16
+srv-metrics,"1 threads, 2 counters, wall time per update over all threads",mutex,11.0044,10.4950,11.4934,ns/update,10,1
+srv-metrics,"4 threads, 2 counters, wall time per update over all threads",mutex,36.0754,34.2232,37.0624,ns/update,10,4
+srv-metrics,"16 threads, 2 counters, wall time per update over all threads",mutex,56.2579,52.6265,63.3755,ns/update,10,16
+srv-conc,clients=1 throughput,cpu-across-8,445.5978,440.2919,461.9015,tokens/s,10,8
+srv-conc,clients=1 latency p50,cpu-across-8,72.3846,71.1728,73.9971,ms,10,8
+srv-conc,clients=1 latency p95,cpu-across-8,76.5714,74.9744,80.7953,ms,10,8
+srv-conc,clients=1 mean batch,cpu-across-8,1.0000,1.0000,1.0000,requests,10,8
+srv-conc,clients=4 throughput,cpu-across-8,1344.2984,1248.4153,1398.2921,tokens/s,10,8
+srv-conc,clients=4 latency p50,cpu-across-8,94.5759,90.5088,102.4138,ms,10,8
+srv-conc,clients=4 latency p95,cpu-across-8,102.4232,101.8786,116.0886,ms,10,8
+srv-conc,clients=4 mean batch,cpu-across-8,3.9058,3.8750,3.9365,requests,10,8
+srv-conc,clients=16 throughput,cpu-across-8,2152.8953,2057.5577,2307.4156,tokens/s,10,8
+srv-conc,clients=16 latency p50,cpu-across-8,234.9075,220.6262,248.4470,ms,10,8
+srv-conc,clients=16 latency p95,cpu-across-8,248.8875,225.0577,259.4250,ms,10,8
+srv-conc,clients=16 mean batch,cpu-across-8,15.5000,15.5000,15.5000,requests,10,8
+srv-batch,max-batch=1 throughput,cpu-across-8,451.2925,445.2780,456.9679,tokens/s,10,8
+srv-batch,max-batch=1 mean batch,cpu-across-8,1.0000,1.0000,1.0000,requests,10,8
+srv-batch,max-batch=1 KV cache memory,cpu-across-8,3.0000,3.0000,3.0000,MiB,1,8
+srv-batch,max-batch=4 throughput,cpu-across-8,1354.0205,1248.6557,1428.0380,tokens/s,10,8
+srv-batch,max-batch=4 mean batch,cpu-across-8,3.8750,3.8750,3.9365,requests,10,8
+srv-batch,max-batch=4 KV cache memory,cpu-across-8,12.0000,12.0000,12.0000,MiB,1,8
+srv-batch,max-batch=16 throughput,cpu-across-8,2092.9591,1985.8408,2117.7325,tokens/s,10,8
+srv-batch,max-batch=16 mean batch,cpu-across-8,15.5000,15.5000,15.5000,requests,10,8
+srv-batch,max-batch=16 KV cache memory,cpu-across-8,48.0000,48.0000,48.0000,MiB,1,8
+srv-batch,max-batch=64 throughput,cpu-across-8,2603.6568,2464.7112,2653.6862,tokens/s,10,8
+srv-batch,max-batch=64 mean batch,cpu-across-8,62.9841,62.9841,62.9841,requests,10,8
+srv-batch,max-batch=64 KV cache memory,cpu-across-8,192.0000,192.0000,192.0000,MiB,1,8

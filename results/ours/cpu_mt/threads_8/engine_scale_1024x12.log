@@ -1,0 +1,14 @@
+== engine_scale_1024x12: load before 2.11 3.49 3.04
+threads: 8 (cpu-mt-8)
+model scale_1024x12: vocab 1024, d_model 1024, 12 layers, 16 heads, context 2048, window 0, 154388480 parameters
+  prefill scale_1024x12: prompt 32                             cpu-mt-8    median     359.7912 ms to first token  (min 353.0361, max 384.8173, 10 runs)
+  prefill scale_1024x12: prompt 128                            cpu-mt-8    median    1339.8171 ms to first token  (min 1284.6833, max 1377.1468, 10 runs)
+  S3   prompt 512                                           cpu-mt-8    median    4942.6107 ms to first token  (min 4878.8156, max 5044.0298, 10 runs)
+  S3   prompt 2048                                          cpu-mt-8    median   21983.8963 ms to first token  (min 20817.3125, max 22881.8771, 6 runs)
+  decode scale_1024x12: batch 1, context 32                   cpu-mt-8    median      20.6556 ms/token  (min 19.2956, max 22.2552, 10 runs)
+  decode scale_1024x12: batch 1, context 128                  cpu-mt-8    median      19.4588 ms/token  (min 18.6363, max 21.9462, 10 runs)
+  decode scale_1024x12: batch 1, context 512                  cpu-mt-8    median      23.1135 ms/token  (min 21.6945, max 26.9826, 10 runs)
+  decode scale_1024x12: batch 1, context 2048                 cpu-mt-8    median      26.5189 ms/token  (min 23.5598, max 29.7142, 10 runs)
+  S2   batch 1, context 2048                                cpu-mt-8    median      24.3651 ms/token  (min 22.3097, max 26.5056, 10 runs)
+  S2   batch 16, context 2048: see bench_gpu_engine (batched decode is a GPU engine feature)
+== engine_scale_1024x12: load after 6.26 5.39 3.98

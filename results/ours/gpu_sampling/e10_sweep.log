@@ -1,0 +1,41 @@
+== load before 1.10 1.23 1.32 gpu 27 %
+    optimized vocab 10: 0 of 200000 rows differ from the CPU (float boundary effect when unexplained is 0)
+    optimized vocab 100: 0 of 200000 rows differ from the CPU (float boundary effect when unexplained is 0)
+    optimized vocab 1024: 4 of 200000 rows differ from the CPU (float boundary effect when unexplained is 0)
+    optimized vocab 4096: 28 of 200000 rows differ from the CPU (float boundary effect when unexplained is 0)
+[  OK  ] the_gpu_sampler_gets_the_same_tokens_as_the_cpu_over_random_rows_and_parameters (104.25 s)
+[ RUN  ] uniform_logits_tie_by_smaller_id_and_u_on_the_boundary_picks_the_next_position
+[  OK  ] uniform_logits_tie_by_smaller_id_and_u_on_the_boundary_picks_the_next_position (0.01 s)
+[ RUN  ] a_top_k_cut_inside_a_group_of_equal_probabilities_keeps_the_smaller_ids
+[  OK  ] a_top_k_cut_inside_a_group_of_equal_probabilities_keeps_the_smaller_ids (0.01 s)
+[ RUN  ] different_logits_with_the_same_float_probability_are_ordered_by_logit_like_the_cpu
+[  OK  ] different_logits_with_the_same_float_probability_are_ordered_by_logit_like_the_cpu (0.00 s)
+[ RUN  ] masked_logits_of_minus_infinity_are_never_drawn_and_never_break_the_selection
+[  OK  ] masked_logits_of_minus_infinity_are_never_drawn_and_never_break_the_selection (0.00 s)
+[ RUN  ] top_p_boundary_with_exact_probabilities_matches_the_cpu
+[  OK  ] top_p_boundary_with_exact_probabilities_matches_the_cpu (0.00 s)
+[ RUN  ] greedy_rows_and_top_k_one_pick_the_argmax
+[  OK  ] greedy_rows_and_top_k_one_pick_the_argmax (0.00 s)
+[ RUN  ] a_one_token_vocabulary_always_returns_token_zero
+[  OK  ] a_one_token_vocabulary_always_returns_token_zero (0.00 s)
+[ RUN  ] gpu_requests_follow_their_cpu_sampler_step_after_step
+[  OK  ] gpu_requests_follow_their_cpu_sampler_step_after_step (0.02 s)
+[ RUN  ] a_gpu_request_gives_the_same_tokens_whoever_shares_its_batch
+[  OK  ] a_gpu_request_gives_the_same_tokens_whoever_shares_its_batch (0.01 s)
+[ RUN  ] sampling_device_logits_gives_the_same_tokens_and_generator_state_as_sampling_host_logits
+[  OK  ] sampling_device_logits_gives_the_same_tokens_and_generator_state_as_sampling_host_logits (0.28 s)
+[ RUN  ] a_sampler_can_alternate_host_and_device_logits
+[  OK  ] a_sampler_can_alternate_host_and_device_logits (0.00 s)
+[ RUN  ] sampling_device_logits_rejects_null_logits_and_a_vocabulary_that_does_not_fit
+[  OK  ] sampling_device_logits_rejects_null_logits_and_a_vocabulary_that_does_not_fit (0.00 s)
+[ RUN  ] nan_and_infinite_logits_never_give_an_invalid_token_or_a_different_answer_on_a_second_run
+[  OK  ] nan_and_infinite_logits_never_give_an_invalid_token_or_a_different_answer_on_a_second_run (0.01 s)
+[ RUN  ] a_batch_with_one_nan_row_still_answers_the_other_rows_like_the_cpu
+[  OK  ] a_batch_with_one_nan_row_still_answers_the_other_rows_like_the_cpu (0.00 s)
+[ RUN  ] the_gpu_sampler_rejects_bad_sizes_and_parameters
+[  OK  ] the_gpu_sampler_rejects_bad_sizes_and_parameters (0.00 s)
+[ RUN  ] greedy_rows_accept_a_vocabulary_larger_than_the_shared_memory_limit
+[  OK  ] greedy_rows_accept_a_vocabulary_larger_than_the_shared_memory_limit (0.00 s)
+[ RUN  ] a_rejected_gpu_batch_does_not_advance_any_generator
+[  OK  ] a_rejected_gpu_batch_does_not_advance_any_generator (0.00 s)
+31 tests, 0 failed

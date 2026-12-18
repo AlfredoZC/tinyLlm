@@ -1,0 +1,7 @@
+scenario,case,mode,median,min,max,unit,runs,threads
+tokenizer,"BPE training, 256 merges (vocab 512), 3.9 MB",cpu-mt-8,446.9717,436.6857,484.4201,ms,10,8
+tokenizer,"BPE training, 512 merges (vocab 768), 3.9 MB",cpu-mt-8,875.4225,849.1538,978.2063,ms,10,8
+S6,"BPE training, 768 merges (vocab 1024), 3.9 MB",cpu-mt-8,1845.8499,1806.5818,1998.6889,ms,10,8
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-mt-8,374.1346,368.5202,379.4512,ms,10,8
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-mt-8,10.5332,10.3856,10.6936,MB/s,10,8
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-mt-8,3428841.1986,3380798.4275,3481079.3241,tokens/s,10,8

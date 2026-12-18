@@ -1,31 +1,38 @@
 scenario,case,mode,median,min,max,unit
-S1,"batch 1, context 32",eager,2.9102,2.8110,3.0920,ms/token
-S1,"batch 1, context 32",compiled,1.6037,1.4466,1.9511,ms/token
-S1,"batch 1, context 256",eager,3.3412,3.1130,3.5329,ms/token
-S1,"batch 1, context 256",compiled,1.5263,1.4174,1.9172,ms/token
-S2,"batch 1, context 2048",eager,8.4191,7.9598,8.5387,ms/token
-S2,"batch 1, context 2048",compiled,9.4157,9.1614,59.3466,ms/token
-S2,"batch 16, context 2048",eager,36.0871,35.8570,36.5850,ms/token
-S2,"batch 16, context 2048",compiled,36.1345,35.9727,39.1439,ms/token
-S3,prompt 512,eager,29.5464,29.3114,29.7844,ms to first token
-S3,prompt 512,compiled,31.9742,31.5074,32.3764,ms to first token
-S3,prompt 2048,eager,168.1492,167.1793,171.8077,ms to first token
-S3,prompt 2048,compiled,163.9145,161.4787,165.3896,ms to first token
-S4,"N 512, full causal",eager,0.2781,0.2589,0.3391,ms
-S4,"N 512, full causal",compiled,0.3188,0.3014,0.3995,ms
-S4,"N 512, window 128",eager,0.4645,0.4382,0.4928,ms
-S4,"N 512, window 128",compiled,0.5009,0.4744,0.5510,ms
-S4,"N 1024, full causal",eager,0.8050,0.7717,0.8322,ms
-S4,"N 1024, full causal",compiled,0.9582,0.9164,1.2101,ms
-S4,"N 1024, window 128",eager,1.4951,1.4390,1.5554,ms
-S4,"N 1024, window 128",compiled,1.5972,1.5824,1.6652,ms
-S4,"N 2048, full causal",eager,2.8115,2.7252,2.9009,ms
-S4,"N 2048, full causal",compiled,3.1298,3.0668,3.1915,ms
-S4,"N 2048, window 128",eager,5.5666,5.4860,5.6476,ms
-S4,"N 2048, window 128",compiled,5.8502,5.7943,5.8898,ms
-S5,"top-p 0.9, vocab 1024, batch 1",eager,0.2884,0.2398,0.7145,ms
-S5,"top-p 0.9, vocab 1024, batch 1",compiled,0.1295,0.1114,0.1696,ms
-S5,"top-p 0.9, vocab 1024, batch 64",eager,0.2692,0.2315,0.3324,ms
-S5,"top-p 0.9, vocab 1024, batch 64",compiled,0.1438,0.1339,0.1762,ms
-S6,"HF tokenizers BPE, vocab 1024, 3.8 MB",cpu,1605.7794,1529.3774,1708.8078,ms
-S7,"16 clients, prompt 64, 64 new tokens",eager,5147.3725,4213.7523,5322.2970,tokens/s
+S1,"batch 1, context 32",eager,3.2111,2.7609,3.4579,ms/token
+S1,"batch 1, context 32",compiled,1.4713,1.3092,1.7771,ms/token
+S1,"batch 1, context 256",eager,2.7209,2.5359,3.8305,ms/token
+S1,"batch 1, context 256",compiled,1.5605,1.4579,1.8264,ms/token
+S2,"batch 1, context 2048",eager,7.5476,7.3902,7.9088,ms/token
+S2,"batch 1, context 2048",compiled,8.5586,8.3807,56.2402,ms/token
+S2,"batch 16, context 2048",eager,34.2414,33.7617,34.5573,ms/token
+S2,"batch 16, context 2048",compiled,34.8520,34.4277,37.3349,ms/token
+S3,prompt 32,eager,6.6947,6.4610,6.9181,ms to first token
+S3,prompt 32,compiled,5.0478,4.8680,6.6476,ms to first token
+S3,prompt 128,eager,7.7285,7.4166,8.2792,ms to first token
+S3,prompt 128,compiled,7.9601,7.7021,8.4670,ms to first token
+S3,prompt 512,eager,28.3050,28.1412,28.8089,ms to first token
+S3,prompt 512,compiled,29.2360,28.8690,29.4348,ms to first token
+S3,prompt 2048,eager,154.9707,154.3629,156.6547,ms to first token
+S3,prompt 2048,compiled,154.6539,153.9129,156.3623,ms to first token
+S4,"N 512, full causal",eager,0.2724,0.2450,0.3244,ms
+S4,"N 512, full causal",compiled,0.3150,0.2894,0.4220,ms
+S4,"N 512, window 128",eager,0.4484,0.4230,0.4640,ms
+S4,"N 512, window 128",compiled,0.4429,0.4347,0.4712,ms
+S4,"N 1024, full causal",eager,0.7310,0.6890,0.7670,ms
+S4,"N 1024, full causal",compiled,0.8743,0.8439,0.8997,ms
+S4,"N 1024, window 128",eager,1.3232,1.3098,1.3565,ms
+S4,"N 1024, window 128",compiled,1.4819,1.4739,1.5296,ms
+S4,"N 2048, full causal",eager,2.5314,2.5205,2.6061,ms
+S4,"N 2048, full causal",compiled,2.8583,2.7928,2.9085,ms
+S4,"N 2048, window 128",eager,5.0524,5.0211,5.0946,ms
+S4,"N 2048, window 128",compiled,5.3232,5.2961,5.3657,ms
+S5,"top-p 0.9, vocab 1024, batch 1",eager,0.2574,0.2334,0.4218,ms
+S5,"top-p 0.9, vocab 1024, batch 1",compiled,0.1539,0.1082,0.2595,ms
+S5,"top-p 0.9, vocab 1024, batch 64",eager,0.3168,0.2653,0.4034,ms
+S5,"top-p 0.9, vocab 1024, batch 64",compiled,0.1519,0.1325,0.2304,ms
+S6,"HF tokenizers BPE, vocab 1024, 3.8 MB",cpu,1576.0333,1543.7650,1686.8062,ms
+S7,"16 clients, prompt 64, 64 new tokens",eager,5056.4763,4674.4132,5538.0323,tokens/s
+S7,"16 clients, prompt 64, 64 new tokens",compiled,7159.6756,6371.3615,7796.5814,tokens/s
+S7,"16 clients, prompt 8, 32 new tokens",eager,5656.7435,5364.8088,5891.8663,tokens/s
+S7,"16 clients, prompt 8, 32 new tokens",compiled,8586.6254,6355.1158,9006.8129,tokens/s
