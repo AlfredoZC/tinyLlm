@@ -1520,6 +1520,19 @@ en el momento en que ocurre.
 - **Por qué:** son los hallazgos de la revisión de seguridad previa al cierre; cada uno tiene su prueba o su comprobación donde aplica
   (`test_server`: rechazos y el backend con slot repetido en los dos modos de CPU; `test_cpu_engine`/`test_sampling`; el resto, a mano).
 
+### D116. Notebook de Colab generado por un script, no editado a mano (2026-12-17)
+- **Decisión:** `notebooks/tinyllm_colab.ipynb` lo genera `scripts/make_colab.py`, igual que hace el curso con `ec2/make_colab.py`. El
+  notebook clona el repo (rama `dev`), compila `build` (sin CUDA) y `build-cuda` (`-DUSE_CUDA=ON`, `CMAKE_CUDA_ARCHITECTURES=75` para la T4),
+  rearma corpus, tokenizador (768 fusiones) y modelo con los mismos scripts del repo, corre `run_all_tests.sh --cuda` y `--sanitizer`, las
+  mediciones (`bench_torch.sh` y `bench_ours.sh --gpu`; `--all` con `MEDIR_TODO = True`, porque CPU-seq y el barrido de hilos tardan
+  horas y en 2 núcleos no muestran la escala), una demo corta del servidor y el informe, y copia `results/` a Drive.
+- **Por qué:** el profesor autorizó medir en la máquina local (RTX 4050, sm_89), pero el enunciado pide que el proyecto corra en Colab. Un
+  notebook escrito a mano se desincroniza de los scripts; generado desde un `.py` se revisa como código y cada celda llama a un script del repo,
+  así la verdad de qué se corre vive en el repo y no duplicada en el notebook. Alternativa descartada: celdas con los comandos copiados de los
+  scripts (dos lugares que mantener).
+- **Pendiente:** no se ejecutó en Colab. Los tiempos en una T4 serán distintos (sm_75, 16 GB, CPU de 2 núcleos), por eso los números del
+  informe son los de la máquina local.
+
 ### D130. Sesión de medición final: cómo se corrió y qué se acordó con la máquina (2026-12-17)
 - **Decisión:** una sola sesión con la máquina ociosa (carga 0,5 a 1,2 al empezar cada grupo; la GPU en 0 %): primero se compiló todo
   (Release, `build-bench` sin CUDA y `build-bench-cuda` con `-DUSE_CUDA=ON`, las dos que usa `scripts/bench_ours.sh`), después se
