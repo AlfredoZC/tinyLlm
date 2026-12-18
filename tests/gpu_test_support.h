@@ -29,7 +29,7 @@ inline bool bigSizes() {
 }
 
 // The same variable, on any build: without CUDA the tests already use their emulation sizes, and TINYLLM_GPU_TEST_SMALL=1
-// cuts the loops of the emulated tests further (fewer decode steps, fewer
+// (what run_all_tests.sh sets for the default run) cuts the loops of the emulated tests further (fewer decode steps, fewer
 // generated tokens, fewer rows): every kernel launch of the emulation starts one OS thread per CUDA thread. On a real GPU
 // the reduced sizes come from bigSizes(); smallRun() is then also true and harmless.
 inline bool smallRun() {

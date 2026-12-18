@@ -1421,6 +1421,87 @@ en el momento en que ocurre.
   nuevo. Sin CUDA las mismas pruebas corren con una semilla y lotes de 1 y 3 filas.
 - **Estado:** `test_gpu_engine` pasa 17 de 17 en la RTX 4050 con CUDA; D100 anotaba 10 de 15 fallidas con el motor aún en edición.
 
+### D111. `CpuEngine` no reserva memoria en cada paso: un juego de buffers por hilo, reservado la primera vez (2026-12-17)
+- **Decisión:** los buffers de trabajo de `runLayers` (la corriente residual, la salida de cada normalización, `qkv`, `q`, la atención,
+  la proyección, la capa oculta del MLP, el scratch de las puntuaciones, y la fila normalizada final de `lastLogits`) viven en una
+  estructura `thread_local` de `cpu_engine.cpp`. Se reservan la primera vez que ese hilo corre un paso y se reutilizan en toda llamada de
+  cualquier motor en ese hilo. Sólo crecen: un buffer guarda el tamaño de la llamada más grande hasta ahora (un paso de decode necesita una
+  fila; un prefill del contexto entero, lo máximo) y cada llamada usa sus primeros `n` floats. `runLayers` y `lastLogits` toman punteros
+  (`float*`), no `std::vector<float>&`. Un paso de decode de CPU-seq hace una sola reserva de memoria: el vector de logits que
+  `decodeStep` devuelve por valor (API que no cambié).
+- **Por qué por hilo y no en el motor ni por tamaño de lote:** los métodos del motor son `const` y `CpuBackend` en modo
+  `AcrossRequests` (D99) llama al mismo motor desde varios hilos del pool con cachés distintas; un buffer en el motor sería una carrera
+  de datos entre esas peticiones, y uno por tamaño de lote no resuelve eso. Un hilo no corre dos pasos a la vez, así que su juego
+  no se comparte. Los trabajadores del pool de `IntraOp` no llaman a `runLayers`: el hilo que llama es dueño del scratch y se lo pasa
+  a `attention_parallel` como antes (una fila por trabajador).
+- **Por qué es seguro reutilizar sin limpiar:** ninguna función de `cpu_ops.h` lee su salida antes de escribirla entera (se comprobó
+  con las pruebas de igualdad `==` entre CPU-seq y CPU-mt, que pasan sin tocar, y con las de PyTorch).
+- **Costo:** memoria retenida por hilo, `≈ 14 × tokens × d_model × 4` bytes en el prefill más grande que ese hilo hizo. Con el modelo
+  entrenado (contexto 256, d_model 256) son unos 3,7 MiB por hilo. Con la configuración 1024 × 12 y un prefill de 2048 serían unos
+  117 MiB por hilo, pero esos modelos sólo se miden con un hilo.
+- **Alternativas descartadas:** (1) los buffers dentro de `KvCache` (un juego por petición): crece con el número de slots
+  (el servidor reserva un `KvCache` por slot) aunque sólo un puñado esté activo a la vez; (2) un `Workspace&` que el llamador pasa
+  explícito: cambia la firma de `prefill`/`decodeStep` en el motor, el backend, los benchmarks y las apps por el mismo resultado;
+  (3) un mutex alrededor de un juego en el motor: serializa el modo `AcrossRequests`.
+- **Pruebas:** `test_cpu_engine` reemplaza `operator new` en el binario de la prueba y cuenta: tras los primeros pasos, cada
+  `decodeStep` hace exactamente una reserva (los logits devueltos) y un segundo prefill del mismo largo también una. Antes de la
+  corrección las dos pruebas fallaban. Las pruebas `parallel_engine_gives_the_same_logits_*` (CPU-mt `==` CPU-seq, con 1, 2, 3, 8 y
+  16 hilos y la atención partida) y `test_server` (incluye `across`) pasan sin cambios.
+
+### D112. `run_all_tests.sh`: tamaños reducidos sin CUDA, pruebas de GPU de a una, y dos modos más (2026-12-17)
+- **Decisión:** (1) sin CUDA, las pruebas emuladas (`test_gpu_sampling`, `test_gpu_engine`, `test_gpu_ops`, `test_gpu_bpe`,
+  `test_server_gpu`) corren con `TINYLLM_GPU_TEST_SMALL=1` y, en `test_gpu_bpe`, `TINYLLM_BPE_MERGES=12`,
+  `TINYLLM_BPE_CORPUS_BYTES=1500` y `TINYLLM_BPE_FULL=0` (los valores que ya tenía como predeterminados sin CUDA, ahora explícitos y que
+  un valor exportado por quien llama reemplaza). Ese `TINYLLM_GPU_TEST_SMALL` en la emulación recorta los lazos: 2 pasos de decode en
+  vez de 5, 2 + 2 + 1 pasos de decode por lote en vez de 6 + 6 + 2 (siguen estando el orden de filas distinto del de slots, el
+  slot reutilizado y el lote de uno), y 10 tokens greedy en vez de 50 (los 50 los corre `--cuda`; y los 50 contra PyTorch los corre
+  `test_cpu_engine`). (2) CMake pone la etiqueta `gpu` a las pruebas que lanzan kernels y el script corre primero `ctest -LE gpu -j` y
+  después `ctest -L gpu` de a una: cada prueba emulada ya usa todos los núcleos con una hebra por hebra de CUDA y barreras que
+  giran, y juntas se pisan. (3) `--cuda` corre todo a tamaño completo (sin las variables). (4) `--tsan` sigue con `setarch -R`, ahora cuenta que
+  `test_server` corrió (si no, falla), y por omisión deja fuera `test_gpu_*` (`TINYLLM_TSAN_SKIP`, antes vacío): sus kernels
+  emulados bajo TSan tardan horas y el código de hilos del servidor está en `test_server` y `test_server_gpu`, que sí corren.
+  (5) `--sanitizer` es nuevo: `compute-sanitizer` con `memcheck` (más `--leak-check full`), `racecheck`, `initcheck` y `synccheck`
+  sobre las pruebas de GPU del build CUDA, tamaños reducidos (24 fusiones y 3000 bytes en el tokenizador, porque con la GPU real los
+  valores predeterminados son 768 y el corpus entero, y `compute-sanitizer` frena de 20 a 100 veces). (6) Los directorios de build son
+  `build`, `build-cuda` y `build-tsan` y se cambian con `TINYLLM_BUILD_DIR`, `TINYLLM_CUDA_BUILD_DIR` y `TINYLLM_TSAN_BUILD_DIR`. (7) Cada paso
+  que falla se anota y el script sigue; al final imprime la lista y sale con 1 (antes `set -e` cortaba en la primera). (8)
+  `tests/test_framework.h` imprime lo que tarda cada prueba, para ver cuáles dominan. (9) En `test_gpu_sampling`, con `TINYLLM_GPU_TEST_SMALL` y en la GPU real, el barrido aleatorio usa 200 filas por tamaño y no 20000 (con `racecheck`, 20000 filas por tamaño no terminaban en una hora); `TINYLLM_SWEEP_ROWS` sigue mandando.
+- **Por qué:** el enunciado (secciones 5 y 8) pide que `run_all_tests.sh` exista y que el proyecto compile sin CUDA, y quien corrija
+  lo va a correr en una máquina sin GPU: tiene que terminar en minutos, no en horas. Los tiempos medidos están en E46.
+- **Alternativas descartadas:** no emular nunca (que las pruebas de GPU se salten sin CUDA): pierde la prueba de que la fuente compila y
+  se comporta igual como C++; reducir los tamaños dentro de cada prueba sin variable: no deja que `--cuda` y `--sanitizer` elijan.
+
+### D113. `apps_error_paths.sh` cubre `server_demo`, `train_tokenizer --device` y `bench_tokenizer` (2026-12-17)
+- **Decisión:** el script recibe como tercer y cuarto argumento `server_demo` y `bench_tokenizer` (CMake los pasa) y comprueba:
+  `--clients 0`, `abc` y `99999`; `--max-batch` en 0, `-4`, `1.5` y `100000`; `--seconds`, `--tokens`, `--threads` en 0; `--device tpu`;
+  `--cpu-mode` inválido; `--temperature nan`; `--seed -1`; opción desconocida y opción sin valor (todos exit 2); un modelo que falta, unas
+  fusiones que faltan y un tokenizador de 257 tokens contra un modelo de 256 (exit 1); y `--device gpu` sin CUDA, que es un fallo de
+  ejecución (exit 1, "USE_CUDA") y no un error de línea de comandos porque los argumentos están bien. En `train_tokenizer` y
+  `bench_tokenizer`: `--device tpu`, `--impl fast`, `--impl naive` sin `--device gpu` y `--threads 2` con `--device gpu` (exit 2) y
+  `--device gpu` sin CUDA (exit 2, "USE_CUDA"); con CUDA, `train_tokenizer --device gpu` con ambas versiones aprende las mismas
+  fusiones que la CPU (`cmp`). Una corrida válida de `server_demo` de un segundo en CPU (y en GPU con CUDA).
+- **Por qué fallaba la corrida válida de `server_demo` al principio:** ver P61: el modelo de ceros del script tiene contexto 4 y el demo
+  manda frases de unos 50 bytes sin fusiones, así que el servidor las rechaza todas (correctamente) y el demo sale con 1. La corrida
+  válida usa ahora un segundo modelo de ceros con contexto 128; los casos rechazados siguen con el de contexto 4.
+
+### D115. Correcciones de la revisión de seguridad que tocan el servidor y el muestreo (2026-12-17)
+- **Decisión:** (1) `validate_sampling_params` exige que `temperature` y `top_p` sean finitos además de no negativos y no NaN (el
+  servidor ya rechaza por esta función: una temperatura infinita aplana todos los logits y un `top_p` infinito no corta, las dos son un error
+  de quien pide, no un ajuste); la prueba `bad_requests_are_rejected_through_the_future` tiene tres casos más y `invalid_parameters_and_sizes_are_rejected`
+  dos. (2) `Server::admit` saca el slot de la lista libre después de construir el `Sequence`, no antes (si la construcción lanzaba, el slot
+  se perdía para siempre), y en el `catch` contesta con `InternalError` a las peticiones que aún no se habían convertido en `Sequence`, que
+  quedaban con la promesa rota. (3) El `logSink` y el callback de `MetricsReporter` van dentro de `try/catch(...)`: un callback que lanza en el
+  hilo planificador o en el del reporte habría llamado a `std::terminate`. (4) El cliente de `server_demo` ya no reenvía de inmediato una petición
+  fallida: espera su petición más antigua en vuelo (`future.wait()`, la espera del futuro) o, si no tiene ninguna, una espera con
+  tiempo sobre una variable de condición que `main` interrumpe al terminar (no un `sleep`, regla de la sección 5); antes, contra una cola llena
+  o contra un modelo que rechaza todo, daba 190.000 a 818.000 rechazos por segundo. (5) `CpuBackend::prefill` y `decodeStep` rechazan con
+  `std::invalid_argument` un lote que repite un slot, como `GpuEngine` (dos peticiones sobre un mismo `KvCache` a la vez es una carrera en
+  `AcrossRequests`); el planificador nunca lo hace, es una defensa para quien use el backend directamente. (6) `torch.load(...,
+  weights_only=True)` explícito en `reference/bench_torch.py`, `export.py` y `train.py`; los tres formatos (`model.pt` de `export/trained` y
+  `ckpt.pt` con el estado del optimizador) cargan así. (7) `.gitignore` ignora `scratch*/`. (8) Los NaN del muestreo de GPU: P62.
+- **Por qué:** son los hallazgos de la revisión de seguridad previa al cierre; cada uno tiene su prueba o su comprobación donde aplica
+  (`test_server`: rechazos y el backend con slot repetido en los dos modos de CPU; `test_cpu_engine`/`test_sampling`; el resto, a mano).
+
 ## Problemas
 
 ### P1. CMake no compila un `.cu` como C++ aunque se le fuerce el lenguaje (2026-12-14)
@@ -1833,6 +1914,28 @@ en el momento en que ocurre.
   Un NaN pasa a ser un logit que nunca sale mientras otro token tenga peso; una fila sin ningún logit utilizable contesta un token del vocabulario, siempre el mismo.
 - **Cómo evitarlo:** cualquier clave que entre a una ordenación o a una selección tiene que ser un orden total: sanear en la entrada, no
   en cada comparación; y todo índice que sale de un `argmax` de bloque se comprueba contra su centinela antes de indexar.
+
+### P60. Las pruebas de GPU emuladas tardaban de 10 a 12 minutos cuando la máquina estaba cargada (2026-12-17)
+- **Síntoma:** `test_gpu_engine` sin CUDA tardó 705 s la primera vez que lo corrí y no terminaba en 15 minutos con dos copias a la vez;
+  con la máquina quieta, la misma prueba, ya recortada, 106 s. `uptime` mostraba un promedio de carga de 130 a 180 en 16 CPU lógicas
+  (otras líneas de trabajo corriendo sus propias pruebas emuladas al mismo tiempo).
+- **Causa:** la emulación (`common/cuda_compat.h`) lanza un hilo del sistema por hebra de CUDA y las barreras giran: cada prueba usa los 16
+  núcleos por sí sola, y varias a la vez (o `ctest -j`) se quitan el procesador unas a otras mientras sus hebras esperan en la barrera. No
+  es una fuga ni un fallo del motor: el tiempo crece más que lineal con la carga.
+- **Solución:** (1) las pruebas con la etiqueta CMake `gpu` corren de a una (`ctest -L gpu`) y las demás en paralelo (D112); (2)
+  `TINYLLM_GPU_TEST_SMALL=1` recorta los lazos de la emulación; (3) `test_framework.h` imprime lo que tarda cada prueba.
+- **Cómo evitarlo:** mirar `uptime` y `ps` antes de medir una duración, y no lanzar dos pruebas emuladas a la vez. Una duración tomada con carga
+  es una cota superior, no una medida (E46).
+
+### P61. La corrida válida de `server_demo` en `apps_error_paths.sh` fallaba con exit 1 (2026-12-17)
+- **Síntoma:** `FAIL: server_demo ... --clients 2 --max-batch 4 --tokens 2 --seconds 1 -> exit 1, expected 0`; a mano, el demo imprimía
+  `request failed: the prompt is longer than the context of 4 tokens` y `0 answered, 0 failed, 190042 rejected` en un segundo.
+- **Causa:** no era un fallo del servidor ni una carrera, sino una comprobación que dependía del modelo de prueba: el modelo de ceros del script
+  tiene contexto 4 y el demo manda frases de unos 50 bytes (un token por byte, sin fusiones), así que el servidor las rechaza todas con razón
+  (D93) y el demo sale con 1 porque hubo peticiones fallidas. Además, al rechazarse de inmediato, cada cliente reenviaba sin parar:
+  190.000 rechazos en un segundo (arreglado con la espera de D115).
+- **Solución:** un segundo modelo de ceros con contexto 128 para las corridas que deben salir bien; los casos de error siguen con el de contexto 4.
+- **Cómo evitarlo:** una comprobación de "sale con 0" tiene que decir qué entrada necesita; y un cliente de prueba de carga que reintenta debe esperar.
 
 ## Experimentos realizados
 
@@ -2463,6 +2566,21 @@ en el momento en que ocurre.
   Hay que repetirlo con la máquina quieta (`bench_server --device gpu` antes y después de D110 mide el efecto sobre los tokens por segundo).
 - **Un descuido mío:** una corrida de compute-sanitizer que corté a mano dejó su proceso de prueba (`test_gpu_sampling`) girando 26 minutos
   y consumiendo 5 núcleos; contaminó dos mediciones y la duración de `test_gpu_bpe` (317 s en lugar de 14 s) hasta que lo vi en `ps`. Se descartaron y se repitieron.
+
+### E46. Cuánto tarda `run_all_tests.sh` en cada modo (2026-12-17)
+- **Pregunta:** ¿la corrida por omisión, sin CUDA, termina en pocos minutos, como pide D112?
+- **Método:** `./run_all_tests.sh --cuda --tsan --sanitizer` con los directorios de siempre (`build`, `build-cuda`, `build-tsan`), una sola vez; el tiempo
+  de cada etapa lo imprime el propio script. RTX 4050 Laptop, 16 CPU lógicas, CUDA 12.9, otras líneas de trabajo compilando y probando al lado
+  (carga de 10 a 60): **preliminar, cotas superiores**.
+- **Resultado:** (1) por omisión, sin CUDA: 12 pruebas sin etiqueta `gpu` en paralelo, 22 s, y 6 pruebas emuladas de a una, 220 s (`test_gpu_engine` la mayor,
+  de 100 a 190 s según la carga; `test_gpu_ops` 35 s; `test_gpu_sampling` 40 s; `test_gpu_bpe` 14 s; `test_server_gpu` menos de 1 s: sin CUDA sólo corre
+  3 pruebas, las del backend en GPU son de la compilación con CUDA): unos 4 minutos de pruebas más la compilación. Antes de recortar, el mismo conjunto
+  tardaba más de 10 minutos con la misma carga (P60). (2) `--cuda`: 23 s + 41 s, 18 pruebas, 0 fallidas, a tamaño completo. (3) `--tsan`: 13
+  programas de prueba (`test_server` y `test_server_gpu` incluidos) sin una carrera; `test_gpu_*` quedan fuera por omisión (D112). (4) `--sanitizer`:
+  24 corridas (memcheck con fugas, racecheck, initcheck y synccheck sobre 6 programas), 0 errores; la más larga, racecheck sobre `test_gpu_sampling`,
+  168 s. Todo junto con las compilaciones: 1253 s (20 min 53 s). Salida: 0 si todo pasa, 1 si algún paso falla (probado con un directorio de build
+  que no se puede configurar) y 2 con una opción desconocida.
+- **Cuántas pruebas:** 18 de CTest por compilación (12 de CPU y 6 con la etiqueta `gpu`, `apps_error_paths` incluida) más las que se corren a mano bajo TSan y el sanitizador.
 
 ## Pendientes de diseño
 

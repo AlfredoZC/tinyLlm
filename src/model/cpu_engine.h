@@ -103,10 +103,11 @@ class CpuEngine {
   // The layers for numTokens tokens placed at positions cache.length ... : used by prefill
   // (numTokens = prompt length) and by decodeStep (numTokens = 1). x is [numTokens, dModel],
   // updated in place; cache.length grows by numTokens.
-  void runLayers(std::vector<float>& x, int numTokens, KvCache& cache) const;
+  // The work buffers are not allocated here: they belong to the calling thread and are reused (D111).
+  void runLayers(float* x, int numTokens, KvCache& cache) const;
   void checkTokens(const std::vector<uint16_t>& tokens) const;
   // Final LayerNorm and un-embedding of the last row of x [numTokens, dModel].
-  std::vector<float> lastLogits(const std::vector<float>& x, int numTokens) const;
+  std::vector<float> lastLogits(const float* x, int numTokens) const;
 
   // Matrix products: sequential, or split by outputs when there is a pool.
   void applyLinear(const float* x, const std::vector<float>& weight, const std::vector<float>& bias, float* y,

@@ -14,6 +14,32 @@ namespace {
 // Same epsilon as LAYERNORM_EPS in reference/model.py.
 constexpr float LAYERNORM_EPS = 1e-5f;
 
+// Work buffers of a step (D111). One set per thread, reserved on first use and reused by every later call of any
+// engine on that thread: the engine methods are const and several threads may call the same engine on different
+// caches (CpuBackend, across-requests mode), so the buffers cannot live in the engine, and a thread never runs two
+// steps at once. They only grow: a buffer holds the size of the largest call so far (a decode step needs one row, a
+// prefill of the whole context the most), and a call uses the first `n` floats. No call relies on the contents it
+// finds: every function of cpu_ops.h writes its whole output before anything reads it.
+struct Workspace {
+  std::vector<float> x;  // the residual stream [numTokens, dModel]
+  std::vector<float> normed, convOut, qkv, q, attentionOut, projected, hidden, mlpOut;
+  std::vector<float> scores;      // attention scratch, one row per worker
+  std::vector<float> finalNormed;  // the last row after the final LayerNorm [dModel]
+};
+
+Workspace& workspace() {
+  thread_local Workspace buffers;
+  return buffers;
+}
+
+// The first `count` floats of `buffer`, growing it when it is smaller.
+float* reserved(std::vector<float>& buffer, size_t count) {
+  if (buffer.size() < count) {
+    buffer.resize(count);
+  }
+  return buffer.data();
+}
+
 }  // namespace
 
 // Prefill (several rows) is a matrix times a matrix; decode (one row) is a matrix times a vector.
@@ -113,7 +139,7 @@ void CpuEngine::checkTokens(const std::vector<uint16_t>& tokens) const {
   }
 }
 
-void CpuEngine::runLayers(std::vector<float>& x, int numTokens, KvCache& cache) const {
+void CpuEngine::runLayers(float* x, int numTokens, KvCache& cache) const {
   const ModelConfig& config = weights_.config;
   const int d_model = config.dModel;
   const int head_dim = config.headDim();
@@ -124,17 +150,18 @@ void CpuEngine::runLayers(std::vector<float>& x, int numTokens, KvCache& cache) 
   const int first_position = cache.length;
   const size_t rowsOfModel = static_cast<size_t>(numTokens) * static_cast<size_t>(d_model);
 
-  std::vector<float> normed(rowsOfModel);
-  std::vector<float> conv_out(rowsOfModel);
-  std::vector<float> qkv(3 * rowsOfModel);
-  std::vector<float> q(rowsOfModel);
-  std::vector<float> attention_out(rowsOfModel);
-  std::vector<float> projected(rowsOfModel);
-  std::vector<float> hidden(4 * rowsOfModel);
-  std::vector<float> mlp_out(rowsOfModel);
+  Workspace& ws = workspace();
+  float* const normed = reserved(ws.normed, rowsOfModel);
+  float* const conv_out = reserved(ws.convOut, rowsOfModel);
+  float* const qkv = reserved(ws.qkv, 3 * rowsOfModel);
+  float* const q = reserved(ws.q, rowsOfModel);
+  float* const attention_out = reserved(ws.attentionOut, rowsOfModel);
+  float* const projected = reserved(ws.projected, rowsOfModel);
+  float* const hidden = reserved(ws.hidden, 4 * rowsOfModel);
+  float* const mlp_out = reserved(ws.mlpOut, rowsOfModel);
   // Scratch of attention: one row for the sequential function, one row per worker for the parallel one.
   const size_t scoresPerRow = static_cast<size_t>(first_position + numTokens);
-  std::vector<float> scores(scoresPerRow * (pool_ != nullptr ? pool_->size() : 1));
+  float* const scores = reserved(ws.scores, scoresPerRow * (pool_ != nullptr ? pool_->size() : 1));
 
   for (int layer = 0; layer < config.numLayers; ++layer) {
     const LayerWeights& w = weights_.layers[static_cast<size_t>(layer)];
@@ -142,19 +169,19 @@ void CpuEngine::runLayers(std::vector<float>& x, int numTokens, KvCache& cache) 
 
     // Station 1: x = x + conv(LayerNorm1(x)). The convolution reads the old history, then the
     // history is replaced by the last convWidth - 1 normalized rows.
-    layer_norm_sequential(x.data(), w.ln1Weight.data(), w.ln1Bias.data(), normed.data(), numTokens, d_model,
+    layer_norm_sequential(x, w.ln1Weight.data(), w.ln1Bias.data(), normed, numTokens, d_model,
                           LAYERNORM_EPS);
-    causal_conv1d_sequential(normed.data(), w.convWeight.data(), w.convBias.data(), conv_history.data(),
-                             conv_out.data(), numTokens, d_model, config.convWidth);
-    conv_history_update_sequential(normed.data(), conv_history.data(), numTokens, d_model, config.convWidth);
-    residual_add_sequential(x.data(), conv_out.data(), numTokens * d_model);
+    causal_conv1d_sequential(normed, w.convWeight.data(), w.convBias.data(), conv_history.data(),
+                             conv_out, numTokens, d_model, config.convWidth);
+    conv_history_update_sequential(normed, conv_history.data(), numTokens, d_model, config.convWidth);
+    residual_add_sequential(x, conv_out, numTokens * d_model);
 
     // Station 2: x = x + proj(attention(LayerNorm2(x))). K and V of the new tokens go to the cache first,
     // so attention reads the old and the new positions from the same place.
-    layer_norm_sequential(x.data(), w.ln2Weight.data(), w.ln2Bias.data(), normed.data(), numTokens, d_model,
+    layer_norm_sequential(x, w.ln2Weight.data(), w.ln2Bias.data(), normed, numTokens, d_model,
                           LAYERNORM_EPS);
-    applyLinear(normed.data(), w.qkvWeight, w.qkvBias, qkv.data(), numTokens, d_model, 3 * d_model);
-    split_qkv_sequential(qkv.data(), q.data(), cache.keys[static_cast<size_t>(layer)].data(),
+    applyLinear(normed, w.qkvWeight, w.qkvBias, qkv, numTokens, d_model, 3 * d_model);
+    split_qkv_sequential(qkv, q, cache.keys[static_cast<size_t>(layer)].data(),
                          cache.values[static_cast<size_t>(layer)].data(), numTokens, first_position, cache.capacity,
                          config.numHeads, head_dim);
     // Work of the layer: every query row against every position of the cache seen so far, both products
@@ -162,36 +189,35 @@ void CpuEngine::runLayers(std::vector<float>& x, int numTokens, KvCache& cache) 
     const double attentionWork = 2.0 * numTokens * config.numHeads * static_cast<double>(first_position + numTokens) *
                                  head_dim;
     if (pool_ == nullptr || attentionWork < parallelAttentionMinWork_) {
-      attention_sequential(q.data(), cache.keys[static_cast<size_t>(layer)].data(),
-                           cache.values[static_cast<size_t>(layer)].data(), attention_out.data(), scores.data(),
+      attention_sequential(q, cache.keys[static_cast<size_t>(layer)].data(),
+                           cache.values[static_cast<size_t>(layer)].data(), attention_out, scores,
                            numTokens, first_position, cache.capacity, config.numHeads, head_dim, config.window);
     } else {
-      attention_parallel(*pool_, q.data(), cache.keys[static_cast<size_t>(layer)].data(),
-                         cache.values[static_cast<size_t>(layer)].data(), attention_out.data(), scores.data(),
+      attention_parallel(*pool_, q, cache.keys[static_cast<size_t>(layer)].data(),
+                         cache.values[static_cast<size_t>(layer)].data(), attention_out, scores,
                          numTokens, first_position, cache.capacity, config.numHeads, head_dim, config.window);
     }
-    applyLinear(attention_out.data(), w.projWeight, w.projBias, projected.data(), numTokens, d_model, d_model);
-    residual_add_sequential(x.data(), projected.data(), numTokens * d_model);
+    applyLinear(attention_out, w.projWeight, w.projBias, projected, numTokens, d_model, d_model);
+    residual_add_sequential(x, projected, numTokens * d_model);
 
     // Station 3: x = x + fc2(gelu(fc1(LayerNorm3(x)))).
-    layer_norm_sequential(x.data(), w.ln3Weight.data(), w.ln3Bias.data(), normed.data(), numTokens, d_model,
+    layer_norm_sequential(x, w.ln3Weight.data(), w.ln3Bias.data(), normed, numTokens, d_model,
                           LAYERNORM_EPS);
-    applyLinear(normed.data(), w.fc1Weight, w.fc1Bias, hidden.data(), numTokens, d_model, 4 * d_model);
-    gelu_sequential(hidden.data(), hidden.data(), numTokens * 4 * d_model);
-    applyLinear(hidden.data(), w.fc2Weight, w.fc2Bias, mlp_out.data(), numTokens, 4 * d_model, d_model);
-    residual_add_sequential(x.data(), mlp_out.data(), numTokens * d_model);
+    applyLinear(normed, w.fc1Weight, w.fc1Bias, hidden, numTokens, d_model, 4 * d_model);
+    gelu_sequential(hidden, hidden, numTokens * 4 * d_model);
+    applyLinear(hidden, w.fc2Weight, w.fc2Bias, mlp_out, numTokens, 4 * d_model, d_model);
+    residual_add_sequential(x, mlp_out, numTokens * d_model);
   }
   cache.length += numTokens;
 }
 
-std::vector<float> CpuEngine::lastLogits(const std::vector<float>& x, int numTokens) const {
+std::vector<float> CpuEngine::lastLogits(const float* x, int numTokens) const {
   const ModelConfig& config = weights_.config;
-  std::vector<float> normed(static_cast<size_t>(config.dModel));
-  layer_norm_sequential(&x[static_cast<size_t>(numTokens - 1) * static_cast<size_t>(config.dModel)],
-                        weights_.lnFWeight.data(), weights_.lnFBias.data(), normed.data(), 1, config.dModel,
-                        LAYERNORM_EPS);
+  float* const normed = reserved(workspace().finalNormed, static_cast<size_t>(config.dModel));
+  layer_norm_sequential(x + static_cast<size_t>(numTokens - 1) * static_cast<size_t>(config.dModel),
+                        weights_.lnFWeight.data(), weights_.lnFBias.data(), normed, 1, config.dModel, LAYERNORM_EPS);
   std::vector<float> logits(static_cast<size_t>(config.vocabSize));
-  applyUnembed(normed.data(), logits.data());
+  applyUnembed(normed, logits.data());
   return logits;
 }
 
@@ -202,13 +228,13 @@ std::vector<float> CpuEngine::forward(const std::vector<uint16_t>& tokens) const
   // A temporary cache sized for this sequence: the layers write K and V there and read them back,
   // exactly the work a forward pass without a persistent cache does.
   KvCache scratch = newCache(numTokens);
-  std::vector<float> x(static_cast<size_t>(numTokens) * static_cast<size_t>(config.dModel));
+  float* const x = reserved(workspace().x, static_cast<size_t>(numTokens) * static_cast<size_t>(config.dModel));
   embedding_lookup_sequential(weights_.tokEmb.data(), weights_.posEmb.data(), tokens.data(), numTokens, 0,
-                              config.dModel, x.data());
+                              config.dModel, x);
   runLayers(x, numTokens, scratch);
 
-  std::vector<float> normed(x.size());
-  layer_norm_sequential(x.data(), weights_.lnFWeight.data(), weights_.lnFBias.data(), normed.data(), numTokens,
+  std::vector<float> normed(static_cast<size_t>(numTokens) * static_cast<size_t>(config.dModel));
+  layer_norm_sequential(x, weights_.lnFWeight.data(), weights_.lnFBias.data(), normed.data(), numTokens,
                         config.dModel, LAYERNORM_EPS);
   std::vector<float> logits(static_cast<size_t>(numTokens) * static_cast<size_t>(config.vocabSize));
   for (int t = 0; t < numTokens; ++t) {
@@ -223,9 +249,9 @@ std::vector<float> CpuEngine::forwardLastLogits(const std::vector<uint16_t>& tok
   const ModelConfig& config = weights_.config;
   const int numTokens = static_cast<int>(tokens.size());
   KvCache scratch = newCache(numTokens);
-  std::vector<float> x(static_cast<size_t>(numTokens) * static_cast<size_t>(config.dModel));
+  float* const x = reserved(workspace().x, static_cast<size_t>(numTokens) * static_cast<size_t>(config.dModel));
   embedding_lookup_sequential(weights_.tokEmb.data(), weights_.posEmb.data(), tokens.data(), numTokens, 0,
-                              config.dModel, x.data());
+                              config.dModel, x);
   runLayers(x, numTokens, scratch);
   return lastLogits(x, numTokens);
 }
@@ -247,9 +273,9 @@ std::vector<float> CpuEngine::prefill(const std::vector<uint16_t>& prompt, KvCac
   for (std::vector<float>& history : cache.convHistory) {
     std::fill(history.begin(), history.end(), 0.0f);
   }
-  std::vector<float> x(static_cast<size_t>(numTokens) * static_cast<size_t>(config.dModel));
+  float* const x = reserved(workspace().x, static_cast<size_t>(numTokens) * static_cast<size_t>(config.dModel));
   embedding_lookup_sequential(weights_.tokEmb.data(), weights_.posEmb.data(), prompt.data(), numTokens, 0,
-                              config.dModel, x.data());
+                              config.dModel, x);
   runLayers(x, numTokens, cache);
   return lastLogits(x, numTokens);
 }
@@ -263,9 +289,9 @@ std::vector<float> CpuEngine::decodeStep(uint16_t token, KvCache& cache) const {
   if (cache.length >= cache.capacity) {
     throw std::runtime_error("the KV cache is full (" + std::to_string(cache.capacity) + " positions)");
   }
-  std::vector<float> x(static_cast<size_t>(config.dModel));
+  float* const x = reserved(workspace().x, static_cast<size_t>(config.dModel));
   embedding_lookup_sequential(weights_.tokEmb.data(), weights_.posEmb.data(), &token, 1, cache.length, config.dModel,
-                              x.data());
+                              x);
   runLayers(x, 1, cache);
   return lastLogits(x, 1);
 }

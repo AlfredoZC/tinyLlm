@@ -51,7 +51,7 @@ def parse_args():
 
 def build_model(args):
     if args.ckpt:
-        ckpt = torch.load(args.ckpt, map_location="cpu")
+        ckpt = torch.load(args.ckpt, map_location="cpu", weights_only=True)
         model = TinyLLM(Config(**ckpt["config"]))
         model.load_state_dict(ckpt["model"])
         return model

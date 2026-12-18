@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the apps with bad input and checks exit codes and messages (CTest test "apps_error_paths").
-#   apps_error_paths.sh <path to generate> <path to train_tokenizer>
+#   apps_error_paths.sh <path to generate> <path to train_tokenizer> [<path to server_demo> [<path to bench_tokenizer>]]
 # Exit code 2 is a mistake in the command line (usage), 1 is a failure while running.
 # Everything it needs is built here in a temporary directory: a model of zeros with the byte-level
 # vocabulary (256 tokens, no merges), so the test does not depend on files outside the repository.
@@ -8,6 +8,8 @@ set -uo pipefail
 
 generate="$1"
 train_tokenizer="$2"
+server_demo="${3:-}"
+bench_tokenizer="${4:-}"
 work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
 
@@ -37,16 +39,22 @@ write_int32() {
   printf "$(printf '\\x%02x\\x%02x\\x%02x\\x%02x' $(($1 & 255)) $((($1 >> 8) & 255)) $((($1 >> 16) & 255)) $((($1 >> 24) & 255)))"
 }
 
-# weights.bin of a model of zeros: vocab 256, d_model 4, 1 layer, 1 head, context 4, conv width 1, no window.
-vocab=256 d=4 layers=1 heads=1 context=4 conv=1 window=0
-per_layer=$((2 * d + d * conv + d + 2 * d + 3 * d * d + 3 * d + d * d + d + 2 * d + 4 * d * d + 4 * d + 4 * d * d + d))
-floats=$((vocab * d + context * d + layers * per_layer + 2 * d))
-{
-  printf 'TLLM'
-  write_int32 1
-  for number in ${vocab} ${d} ${layers} ${heads} ${context} ${conv} ${window}; do write_int32 "${number}"; done
-  head -c $((floats * 4)) /dev/zero
-} >"${work}/weights.bin"
+# make_weights <path> <context>: weights.bin of a model of zeros: vocab 256, d_model 4, 1 layer, 1 head, conv width 1, no window.
+make_weights() {
+  local vocab=256 d=4 layers=1 heads=1 context="$2" conv=1 window=0
+  local per_layer=$((2 * d + d * conv + d + 2 * d + 3 * d * d + 3 * d + d * d + d + 2 * d + 4 * d * d + 4 * d + 4 * d * d + d))
+  local floats=$((vocab * d + context * d + layers * per_layer + 2 * d))
+  {
+    printf 'TLLM'
+    write_int32 1
+    for number in ${vocab} ${d} ${layers} ${heads} ${context} ${conv} ${window}; do write_int32 "${number}"; done
+    head -c $((floats * 4)) /dev/zero
+  } >"$1"
+}
+make_weights "${work}/weights.bin" 4
+# The server demo sends prompts of up to about 55 bytes (one token per byte with no merges): a context of 4 would reject
+# every one of them and the run would end with exit 1, so its valid runs use this model, with room for the longest prompt.
+make_weights "${work}/weights_long.bin" 128
 : >"${work}/merges.txt"  # no merges: the vocabulary is the 256 bytes
 
 echo "--- generate"
@@ -80,6 +88,7 @@ if ! grep -q "threads:  *3" "${work}/stdout"; then
   echo "FAIL: generate --threads 3 did not report 3 threads"
   failures=$((failures + 1))
 fi
+
 
 # --device and --impl: bad values are a command-line mistake; the GPU engine exists only in a build with -DUSE_CUDA=ON.
 expect 2 "--device" "${generate}" --weights "${work}/weights.bin" --merges "${work}/merges.txt" --device tpu
@@ -145,6 +154,77 @@ fi
 if ! grep -q "round trip" "${work}/stdout"; then
   echo "FAIL: train_tokenizer did not report the decode(encode(corpus)) check"
   failures=$((failures + 1))
+fi
+
+# --device and --impl of train_tokenizer: bad values and combinations are command-line mistakes; the GPU needs -DUSE_CUDA=ON.
+expect 2 "--device" "${train_tokenizer}" --corpus "${work}/corpus.txt" --device tpu --out-dir "${work}/out_device"
+expect 2 "--impl" "${train_tokenizer}" --corpus "${work}/corpus.txt" --device gpu --impl fast --out-dir "${work}/out_impl"
+expect 2 "--impl" "${train_tokenizer}" --corpus "${work}/corpus.txt" --impl naive --out-dir "${work}/out_impl_cpu"
+expect 2 "--threads" "${train_tokenizer}" --corpus "${work}/corpus.txt" --device gpu --threads 2 --out-dir "${work}/out_gpu_threads"
+if [[ "${has_cuda}" -eq 0 ]]; then
+  expect 2 "USE_CUDA" "${train_tokenizer}" --corpus "${work}/corpus.txt" --device gpu --out-dir "${work}/out_gpu"
+else
+  # a build with CUDA: both versions of the kernels learn the same merges as the CPU
+  for impl in naive optimized; do
+    expect 0 "" "${train_tokenizer}" --corpus "${work}/corpus.txt" --merges 4 --device gpu --impl "${impl}" --out-dir "${work}/out_gpu_${impl}"
+    if ! cmp -s "${work}/out_ok/tokenizer/merges.txt" "${work}/out_gpu_${impl}/tokenizer/merges.txt"; then
+      echo "FAIL: train_tokenizer --device gpu --impl ${impl} learned different merges than the CPU"
+      failures=$((failures + 1))
+    fi
+  done
+fi
+
+# ---- server_demo ----
+if [[ -n "${server_demo}" ]]; then
+  echo "--- server_demo"
+  model=(--weights "${work}/weights.bin" --merges "${work}/merges.txt")  # context 4: for the rejected command lines
+  long_model=(--weights "${work}/weights_long.bin" --merges "${work}/merges.txt")  # context 128: for the runs that must succeed
+  expect 2 "--clients" "${server_demo}" "${model[@]}" --clients 0
+  expect 2 "--clients" "${server_demo}" "${model[@]}" --clients abc
+  expect 2 "--clients" "${server_demo}" "${model[@]}" --clients 99999
+  expect 2 "--max-batch" "${server_demo}" "${model[@]}" --max-batch 0
+  expect 2 "--max-batch" "${server_demo}" "${model[@]}" --max-batch -4
+  expect 2 "--max-batch" "${server_demo}" "${model[@]}" --max-batch 1.5
+  expect 2 "--max-batch" "${server_demo}" "${model[@]}" --max-batch 100000
+  expect 2 "--seconds" "${server_demo}" "${model[@]}" --seconds 0
+  expect 2 "--tokens" "${server_demo}" "${model[@]}" --tokens 0
+  expect 2 "--threads" "${server_demo}" "${model[@]}" --threads 0
+  expect 2 "--device" "${server_demo}" "${model[@]}" --device tpu
+  expect 2 "--cpu-mode" "${server_demo}" "${model[@]}" --cpu-mode sideways
+  expect 2 "--temperature" "${server_demo}" "${model[@]}" --temperature nan
+  expect 2 "--seed" "${server_demo}" "${model[@]}" --seed -1
+  expect 2 "usage" "${server_demo}" "${model[@]}" --unknown-option 1
+  expect 2 "usage" "${server_demo}" "${model[@]}" --clients
+  expect 1 "cannot open" "${server_demo}" --weights "${work}/missing.bin" --merges "${work}/merges.txt" --seconds 1
+  expect 1 "cannot open" "${server_demo}" --weights "${work}/weights.bin" --merges "${work}/missing_merges.txt" --seconds 1
+  # the tokenizer and the model must agree on the vocabulary: one merge makes 257 tokens against the model's 256
+  printf '97 98\n' >"${work}/one_merge.txt"
+  expect 1 "tokens but the model" "${server_demo}" --weights "${work}/weights.bin" --merges "${work}/one_merge.txt" --seconds 1
+  if [[ "${has_cuda}" -eq 0 ]]; then
+    # a runtime failure (the arguments are fine), not a usage error: exit 1 and the reason
+    expect 1 "USE_CUDA" "${server_demo}" "${model[@]}" --device gpu --seconds 1
+  else
+    expect 0 "" "${server_demo}" "${long_model[@]}" --device gpu --clients 2 --max-batch 4 --tokens 2 --seconds 1 --metrics-ms 500
+  fi
+  # a valid run on the CPU, one second long
+  expect 0 "" "${server_demo}" "${long_model[@]}" --clients 2 --max-batch 4 --tokens 2 --seconds 1 --metrics-ms 500
+  if ! grep -q "backend" "${work}/stdout"; then
+    echo "FAIL: server_demo did not print its backend line"
+    failures=$((failures + 1))
+  fi
+fi
+
+# ---- bench_tokenizer ----
+if [[ -n "${bench_tokenizer}" ]]; then
+  echo "--- bench_tokenizer"
+  expect 2 "--device" "${bench_tokenizer}" --corpus "${work}/corpus.txt" --device tpu
+  expect 2 "--impl" "${bench_tokenizer}" --corpus "${work}/corpus.txt" --device gpu --impl fast
+  expect 2 "--impl" "${bench_tokenizer}" --corpus "${work}/corpus.txt" --impl naive
+  expect 2 "--threads" "${bench_tokenizer}" --corpus "${work}/corpus.txt" --device gpu --threads 2
+  expect 2 "--threads" "${bench_tokenizer}" --corpus "${work}/corpus.txt" --threads 0
+  if [[ "${has_cuda}" -eq 0 ]]; then
+    expect 2 "USE_CUDA" "${bench_tokenizer}" --corpus "${work}/corpus.txt" --device gpu
+  fi
 fi
 
 if [[ "${failures}" -ne 0 ]]; then

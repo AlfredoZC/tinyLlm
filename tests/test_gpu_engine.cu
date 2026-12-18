@@ -79,7 +79,7 @@ ModelConfig mediumConfig(int window) {
   return config;
 }
 
-// Decode steps of the emulated runs: 5, or 2 with TINYLLM_GPU_TEST_SMALL.
+// Decode steps of the emulated runs: 5, or 2 with TINYLLM_GPU_TEST_SMALL (the default run of run_all_tests.sh).
 int emulatedSteps() {
   return smallRun() ? 2 : 5;
 }

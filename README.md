@@ -4,17 +4,23 @@ TinyLLM is a small language model served end to end in C++ and CUDA: a GPU-train
 
 ## Build and test
 
-CPU only (no CUDA needed; `.cu` files are compiled as C++ through `common/cuda_compat.h`, which emulates kernel launches with threads):
+CPU only (no CUDA needed; `.cu` files are compiled as C++ through `common/cuda_compat.h`, which emulates kernel launches with threads). The GPU tests run emulated and in a reduced size (a few minutes in total):
 
     ./run_all_tests.sh
 
-With the GPU engine (needs `nvcc` and a GPU; also runs the CPU build first):
+With the GPU engine, every test at full size on the GPU (needs `nvcc` and a GPU; also runs the CPU build first):
 
     ./run_all_tests.sh --cuda
 
-With ThreadSanitizer (the multithreaded CPU code must report no data race; runs the CPU build first, then `build-tsan/`; `TINYLLM_TSAN_SKIP=regex` leaves out the test programs whose name matches):
+With ThreadSanitizer (the multithreaded CPU code must report no data race; runs the CPU build first, then `build-tsan/`):
 
     ./run_all_tests.sh --tsan
+
+With `compute-sanitizer` (memcheck, racecheck, initcheck and synccheck over the GPU tests of the CUDA build, in their reduced size; needs `nvcc` and a GPU):
+
+    ./run_all_tests.sh --sanitizer
+
+The options can be combined, the script exits non-zero if any step fails, and the build directories can be changed with `TINYLLM_BUILD_DIR`, `TINYLLM_CUDA_BUILD_DIR` and `TINYLLM_TSAN_BUILD_DIR` (defaults `build`, `build-cuda`, `build-tsan`). The reduced sizes of the GPU tests come from `TINYLLM_GPU_TEST_SMALL=1` and, for the GPU tokenizer test, `TINYLLM_BPE_MERGES`, `TINYLLM_BPE_CORPUS_BYTES` and `TINYLLM_BPE_FULL`; the script sets them for the default run, `--tsan` and `--sanitizer`, and leaves them unset for `--cuda`. The tests that run kernels carry the CTest label `gpu` and run one at a time, because each emulated launch already uses every core. Each test prints its duration. Under `--tsan` the emulated kernel tests (`test_gpu_*`) are left out by default (`TINYLLM_TSAN_SKIP`), while `test_server` and `test_server_gpu` always run.
 
 Manual build:
 
@@ -69,7 +75,9 @@ The logs written to `results/` pass through `scripts/sanitize_paths.sh`, which r
 - If every comparison is skipped, the test exits with code 77 and CTest lists it as skipped; `run_all_tests.sh` prints how many tests were skipped.
 - With `TINYLLM_REQUIRE_REFERENCES=1` a missing export is a failure: `TINYLLM_REQUIRE_REFERENCES=1 ./run_all_tests.sh`.
 
-`tests/apps_error_paths.sh` (the CTest test `apps_error_paths`) runs `generate` and `train_tokenizer` with bad input (including a bad `--threads`) and checks exit codes and messages: 1 is a failure while running, 2 is a mistake in the command line.
+`tests/apps_error_paths.sh` (the CTest test `apps_error_paths`) runs `generate`, `train_tokenizer`, `server_demo` and `bench_tokenizer` with bad input (including `--device gpu` in a build without CUDA, `--impl` without `--device gpu`, `--threads` together with `--device gpu`, `--clients 0`, a bad `--max-batch` and a missing model) and checks exit codes and messages: 1 is a failure while running, 2 is a mistake in the command line.
+
+The GPU tests (`test_gpu_ops`, `test_gpu_engine`, `test_gpu_sampling`, `test_gpu_bpe`, `test_server_gpu`) compare every kernel and the batched engine with their CPU versions; `test_cpu_engine` also checks that a decode step reuses its work buffers (one allocation per step, the logits it returns).
 
 ## Apps
 
@@ -84,7 +92,7 @@ Generate text with the CPU engine (greedy by default; `--temperature`, `--top-k`
     build/generate --weights export/trained/weights.bin --merges data/tokenizer/merges.txt \
                    --prompt "En el principio" --tokens 50 --temperature 0.8 --top-k 40 --seed 1
 
-`generate` also takes `--threads N` (the multithreaded engine, CPU-mt; the logits are bit-identical to the sequential ones) and `--device gpu --impl naive|optimized` (the GPU engine, a build with `-DUSE_CUDA=ON` only).
+`generate` also takes `--threads N` (CPU-mt) and `--device gpu --impl naive|optimized` (GPU engine, CUDA build only).
 
 Run the concurrent server for a number of seconds with several client threads and live metrics (`--device cpu|gpu`, `--threads` and `--cpu-mode intra|across` for the CPU, `--max-batch`, `--clients`, `--tokens`):
 

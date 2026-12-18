@@ -7,12 +7,14 @@
 //     for every reference prompt, the logits of the last position and the greedy tokens.
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <new>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -22,6 +24,32 @@
 #include "test_framework.h"
 
 using namespace tinyllm;
+
+// Counts the allocations of the whole program while `countingAllocations` is set, to check that a decode step reuses
+// its work buffers (D111). Only the plain operator new is replaced; everything it allocates comes from malloc.
+namespace {
+std::atomic<bool> countingAllocations{false};
+std::atomic<long> allocationCount{0};
+}  // namespace
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmismatched-new-delete"
+void* operator new(std::size_t size) {
+  if (countingAllocations.load(std::memory_order_relaxed)) {
+    allocationCount.fetch_add(1, std::memory_order_relaxed);
+  }
+  if (void* pointer = std::malloc(size == 0 ? 1 : size)) {
+    return pointer;
+  }
+  throw std::bad_alloc();
+}
+void operator delete(void* pointer) noexcept {
+  std::free(pointer);
+}
+void operator delete(void* pointer, std::size_t) noexcept {
+  std::free(pointer);
+}
+#pragma GCC diagnostic pop
 
 namespace {
 
@@ -374,6 +402,40 @@ TEST(parallel_engine_gives_the_same_logits_with_a_sliding_window) {
 TEST(sequential_engine_reports_one_thread) {
   const ModelWeights weights = makeRandomWeights(smallConfig(0), 1);
   EXPECT_EQ(CpuEngine(weights).threads(), static_cast<size_t>(1));
+}
+
+TEST(a_decode_step_of_the_sequential_engine_allocates_only_the_logits_it_returns) {
+  const ModelConfig config = smallConfig(0);
+  const ModelWeights weights = makeRandomWeights(config, 41);
+  const CpuEngine engine(weights);
+  const std::vector<uint16_t> tokens = someTokens(config.context, config.vocabSize);
+  KvCache cache = engine.newCache();
+  engine.prefill({tokens.begin(), tokens.begin() + 5}, cache);
+  engine.decodeStep(tokens[5], cache);  // the first steps may reserve the work buffers
+  const int steps = config.context - cache.length;
+  allocationCount = 0;
+  countingAllocations = true;
+  for (int i = 0; i < steps; ++i) {
+    engine.decodeStep(tokens[static_cast<size_t>(cache.length)], cache);
+  }
+  countingAllocations = false;
+  // one allocation per step: the vector of logits that decodeStep returns by value
+  EXPECT_EQ(allocationCount.load(), static_cast<long>(steps));
+}
+
+TEST(a_second_prefill_of_the_same_length_allocates_only_the_logits_it_returns) {
+  const ModelConfig config = smallConfig(0);
+  const ModelWeights weights = makeRandomWeights(config, 42);
+  const CpuEngine engine(weights);
+  const std::vector<uint16_t> prompt = someTokens(6, config.vocabSize);
+  KvCache cache = engine.newCache();
+  engine.prefill(prompt, cache);
+  cache.reset();
+  allocationCount = 0;
+  countingAllocations = true;
+  engine.prefill(prompt, cache);
+  countingAllocations = false;
+  EXPECT_EQ(allocationCount.load(), 1L);
 }
 
 // ---- comparison with PyTorch ----

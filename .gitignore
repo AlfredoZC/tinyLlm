@@ -8,3 +8,4 @@ run*/
 *.ncu-rep
 __pycache__/
 .ipynb_checkpoints/
+scratch*/

@@ -129,6 +129,12 @@ foreach(test_source IN LISTS TEST_SOURCES)
   target_link_libraries(${test_name} PRIVATE tinyllm_engine)
   # Run from the repository root so tests find export/ and data/ with relative paths.
   add_test(NAME ${test_name} COMMAND ${test_name} WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+  # The tests that run kernels (.cu files, and the server test that uses the GPU backend) carry the label "gpu":
+  # without CUDA they run emulated with one OS thread per CUDA thread and use every core by themselves, so
+  # run_all_tests.sh runs them one at a time (ctest -L gpu) and the rest in parallel (ctest -LE gpu).
+  if(test_source MATCHES "\\.cu$" OR test_name STREQUAL "test_server_gpu")
+    set_tests_properties(${test_name} PROPERTIES LABELS gpu)
+  endif()
 endforeach()
 
 # test_cpu_engine exits with 77 when every PyTorch comparison was skipped (no export/ files):
@@ -140,6 +146,7 @@ find_program(BASH_PROGRAM bash)
 if(BASH_PROGRAM)
   add_test(NAME apps_error_paths
     COMMAND ${BASH_PROGRAM} ${PROJECT_SOURCE_DIR}/tests/apps_error_paths.sh
-            $<TARGET_FILE:generate> $<TARGET_FILE:train_tokenizer>
+            $<TARGET_FILE:generate> $<TARGET_FILE:train_tokenizer> $<TARGET_FILE:server_demo>
+            $<TARGET_FILE:bench_tokenizer>
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 endif()
