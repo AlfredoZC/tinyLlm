@@ -849,6 +849,168 @@ bool throwsInvalidArgument(Body body) {
   return false;
 }
 
+// ---- logits that are already on the device (D110) ----
+
+TEST(sampling_device_logits_gives_the_same_tokens_and_generator_state_as_sampling_host_logits) {
+  constexpr int VOCAB = 256;
+  const std::vector<int> batchSizes = sizes({1, 2, 7, 16, 64}, {1, 3});
+  const std::vector<uint32_t> seeds = REAL_GPU ? std::vector<uint32_t>{1, 99, 12345} : std::vector<uint32_t>{1};
+  const int steps = REAL_GPU ? 20 : 2;
+  for (const GpuImpl impl : IMPLS) {
+    for (const int batch : batchSizes) {
+      for (const uint32_t seed : seeds) {
+        std::vector<Sampler> viaHost, viaDevice;
+        for (int r = 0; r < batch; ++r) {
+          // a mix of greedy and sampled requests with different cuts
+          const SamplingParams params =
+              r % 4 == 0 ? makeParams(0.0f, 0, 1.0f, seed + r)
+                         : makeParams(0.6f + 0.2f * static_cast<float>(r % 3), (r % 2) * 20, 0.8f + 0.05f * (r % 3),
+                                      seed + r);
+          viaHost.emplace_back(params);
+          viaDevice.emplace_back(params);
+        }
+        std::vector<Sampler*> hostPointers, devicePointers;
+        for (int r = 0; r < batch; ++r) {
+          hostPointers.push_back(&viaHost[r]);
+          devicePointers.push_back(&viaDevice[r]);
+        }
+        GpuSampler hostSampler(impl);
+        GpuSampler deviceSampler(impl);
+        std::vector<int> hostTokens(batch), deviceTokens(batch);
+        int mismatches = 0;
+        for (int step = 0; step < steps; ++step) {
+          const std::vector<float> logits = normalRows(batch, VOCAB, 2.0f, seed * 31 + step);
+          DeviceArray<float> d_logits(logits);
+          hostSampler.sampleRequests(hostPointers.data(), logits.data(), batch, VOCAB, hostTokens.data());
+          deviceSampler.sampleRequestsDevice(devicePointers.data(), d_logits.get(), batch, VOCAB, deviceTokens.data());
+          for (int r = 0; r < batch; ++r) {
+            mismatches += hostTokens[r] != deviceTokens[r] ? 1 : 0;
+          }
+        }
+        EXPECT_EQ(mismatches, 0);
+        for (int r = 0; r < batch; ++r) {
+          EXPECT_EQ(viaHost[r].nextUniform(), viaDevice[r].nextUniform());
+        }
+      }
+    }
+  }
+}
+
+TEST(a_sampler_can_alternate_host_and_device_logits) {
+  // The device path must not leave a pointer behind that the host path would then ignore or free.
+  constexpr int VOCAB = 128;
+  const std::vector<float> logits = normalRows(2, VOCAB, 2.0f, 77);
+  const std::vector<float> other = normalRows(2, VOCAB, 2.0f, 78);
+  DeviceArray<float> d_other(other);
+  for (const GpuImpl impl : IMPLS) {
+    Sampler a(makeParams(1.0f, 0, 0.9f, 5)), b(makeParams(1.0f, 0, 0.9f, 6));
+    Sampler a2(makeParams(1.0f, 0, 0.9f, 5)), b2(makeParams(1.0f, 0, 0.9f, 6));
+    Sampler* pair[2] = {&a, &b};
+    Sampler* pair2[2] = {&a2, &b2};
+    GpuSampler mixed(impl), reference(impl);
+    int got[2], want[2];
+    mixed.sampleRequestsDevice(pair, d_other.get(), 2, VOCAB, got);
+    reference.sampleRequests(pair2, other.data(), 2, VOCAB, want);
+    EXPECT_EQ(got[0], want[0]);
+    EXPECT_EQ(got[1], want[1]);
+    mixed.sampleRequests(pair, logits.data(), 2, VOCAB, got);  // host logits right after: must use them
+    reference.sampleRequests(pair2, logits.data(), 2, VOCAB, want);
+    EXPECT_EQ(got[0], want[0]);
+    EXPECT_EQ(got[1], want[1]);
+  }
+}
+
+TEST(sampling_device_logits_rejects_null_logits_and_a_vocabulary_that_does_not_fit) {
+  GpuSampler gpu(GpuImpl::Optimized);
+  Sampler sampler(makeParams(1.0f, 0, 1.0f, 1));
+  Sampler* one[1] = {&sampler};
+  int token = 0;
+  EXPECT_TRUE(throwsInvalidArgument([&] { gpu.sampleRequestsDevice(one, nullptr, 1, 8, &token); }));
+  const std::vector<float> row(8, 0.0f);
+  DeviceArray<float> d_row(row);
+  EXPECT_TRUE(throwsInvalidArgument(
+      [&] { gpu.sampleRequestsDevice(one, d_row.get(), 1, GPU_SAMPLING_MAX_VOCAB + 1, &token); }));
+}
+
+// ---- NaN and infinite logits (a regression: security review) ----
+// A NaN logit used to sort inconsistently (the enumeration sort of the Naive version wrote two elements to the same
+// place) and, in a row of NaN only, made the selection of the k best write to shared memory at index INT_MAX and return
+// token INT_MAX. The GPU now reads a NaN logit as -infinity: it is never drawn while another token has weight, a row
+// with no usable logit still answers a token of the vocabulary and the answer is always the same. The CPU sampler
+// poisons the row with NaN instead (a row of NaN gives the last token and a partly NaN row an arbitrary one), so the
+// two are compared only on the rows without NaN.
+
+TEST(nan_and_infinite_logits_never_give_an_invalid_token_or_a_different_answer_on_a_second_run) {
+  constexpr int VOCAB = 64;
+  constexpr int ROWS = 5;
+  std::vector<float> logits = normalRows(ROWS, VOCAB, 2.0f, 5);
+  float* allNan = logits.data();
+  float* someNan = logits.data() + VOCAB;
+  float* plusInf = logits.data() + 2 * VOCAB;
+  float* allMinusInf = logits.data() + 3 * VOCAB;
+  // row 4 stays a normal row: it must get the CPU's token
+  for (int i = 0; i < VOCAB; ++i) {
+    allNan[i] = std::numeric_limits<float>::quiet_NaN();
+    allMinusInf[i] = -std::numeric_limits<float>::infinity();
+  }
+  someNan[3] = someNan[10] = someNan[50] = std::numeric_limits<float>::quiet_NaN();
+  plusInf[7] = std::numeric_limits<float>::infinity();
+  for (const GpuImpl impl : IMPLS) {
+    for (const int topK : {0, 1, 5, 32, 33, 40}) {  // 1..32 select the k best (Optimized), 33 and up sort the row
+      std::vector<int> first;
+      for (int run = 0; run < 2; ++run) {
+        std::vector<Sampler> samplers;
+        for (int r = 0; r < ROWS; ++r) {
+          samplers.emplace_back(makeParams(1.0f, topK, 0.9f, 7 + r));
+        }
+        std::vector<Sampler*> pointers;
+        for (Sampler& sampler : samplers) {
+          pointers.push_back(&sampler);
+        }
+        GpuSampler gpu(impl);
+        std::vector<int> tokens(ROWS, -1);
+        gpu.sampleRequests(pointers.data(), logits.data(), ROWS, VOCAB, tokens.data());
+        for (int r = 0; r < ROWS; ++r) {
+          EXPECT_TRUE(tokens[r] >= 0 && tokens[r] < VOCAB);
+        }
+        EXPECT_TRUE(tokens[1] != 3 && tokens[1] != 10 && tokens[1] != 50);  // a NaN token is never drawn here
+        Sampler cpu(makeParams(1.0f, topK, 0.9f, 7 + 4));
+        EXPECT_EQ(tokens[4], cpu.sample(logits.data() + 4 * VOCAB, VOCAB));
+        if (run == 0) {
+          first = tokens;
+        } else {
+          EXPECT_TRUE(tokens == first);  // deterministic
+        }
+      }
+    }
+  }
+}
+
+TEST(a_batch_with_one_nan_row_still_answers_the_other_rows_like_the_cpu) {
+  constexpr int VOCAB = 128;
+  std::vector<float> logits = normalRows(3, VOCAB, 2.0f, 6);
+  for (int i = 0; i < VOCAB; ++i) {
+    logits[static_cast<size_t>(VOCAB) + i] = std::numeric_limits<float>::quiet_NaN();
+  }
+  for (const GpuImpl impl : IMPLS) {
+    std::vector<Sampler> gpuSamplers, cpuSamplers;
+    for (int r = 0; r < 3; ++r) {
+      gpuSamplers.emplace_back(makeParams(0.8f, 5, 0.95f, 20 + r));
+      cpuSamplers.emplace_back(makeParams(0.8f, 5, 0.95f, 20 + r));
+    }
+    std::vector<Sampler*> pointers;
+    for (Sampler& sampler : gpuSamplers) {
+      pointers.push_back(&sampler);
+    }
+    GpuSampler gpu(impl);
+    int tokens[3] = {-1, -1, -1};
+    gpu.sampleRequests(pointers.data(), logits.data(), 3, VOCAB, tokens);
+    EXPECT_EQ(tokens[0], cpuSamplers[0].sample(logits.data(), VOCAB));
+    EXPECT_EQ(tokens[2], cpuSamplers[2].sample(logits.data() + 2 * VOCAB, VOCAB));
+    EXPECT_TRUE(tokens[1] >= 0 && tokens[1] < VOCAB);
+  }
+}
+
 // ---- rejections ----
 
 TEST(the_gpu_sampler_rejects_bad_sizes_and_parameters) {

@@ -8,8 +8,9 @@
 // The engine and the sampler already compile without CUDA (their .cu files are emulated with threads), so this
 // file has no #ifdef; whether to offer the GPU at all is decided by createBackend (backend_factory.h).
 //
-// Per decode step the engine returns the logits to the host (decodeBatch) and GpuSampler::sampleRequests copies
-// them back to the device to sample them; only the token ids come back from the sampler.
+// Per decode step the logits never leave the device: the engine leaves them in GpuEngine::deviceLogits()
+// (decodeBatchDevice) and GpuSampler::sampleRequestsDevice reads them there; only the token ids come back. A
+// prefill still returns its logits to the host and uses the host entry point of the sampler (once per request).
 
 #include <memory>
 #include <vector>

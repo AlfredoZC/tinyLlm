@@ -92,7 +92,7 @@ class GpuEngine {
   void decodeBatch(const int* slots, const uint16_t* tokens, int count, float* logits);
 
   // The same step without the copy of the logits to the host: they stay in deviceLogits() (rows 0..count-1, in
-  // the order of `slots`), for sampling on the GPU. Returns when the kernels have finished.
+  // the order of `slots`) for GpuSampler::sampleRequestsDevice. Returns when the kernels have finished.
   // lastTimes().downloadMs is 0 after it. Same validation and exceptions as decodeBatch.
   void decodeBatchDevice(const int* slots, const uint16_t* tokens, int count);
 

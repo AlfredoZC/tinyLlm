@@ -211,8 +211,12 @@ template <GpuImpl I>
 __device__ SoftmaxStats softmax_stats(const float* x, int vocab, float temperature, float* p) {
   float maximum = -INFINITY;
   for (int i = threadIdx.x; i < vocab; i += BLOCK) {
-    p[i] = x[i] / temperature;
-    maximum = fmaxf_(maximum, p[i]);
+    const float scaled = x[i] / temperature;
+    // A NaN logit is read as -infinity (P62): it never beats a real logit and the keys stay totally ordered, which both
+    // sorts and the selection of the k best need (a NaN key made the enumeration sort write two elements to one place).
+    const float key = scaled != scaled ? -INFINITY : scaled;
+    p[i] = key;
+    maximum = fmaxf_(maximum, key);
   }
   maximum = block_max<I>(maximum);
   float sum = 0.0f;
@@ -331,7 +335,12 @@ __device__ void select_top_k(float* p, int vocab, int k, float* out_keys, int* o
     if (threadIdx.x == 0) {
       out_keys[round] = best.value;
       out_ids[round] = best.index;
-      p[best.index] = NAN;
+      // best.index is INT_MAX only when no entry is a number (every key NaN): nothing to mark, and writing p[INT_MAX]
+      // would corrupt shared memory. softmax_stats keeps NaN out of the keys, so this is a second line of defence;
+      // the host rejects the token INT_MAX that such a round would leave behind.
+      if (best.index != INT_MAX) {
+        p[best.index] = NAN;
+      }
     }
     __syncthreads();
   }
@@ -707,9 +716,9 @@ GpuSampler::~GpuSampler() {
   delete buffers_;
 }
 
-void GpuSampler::ensureCapacity(int rows, int vocab) {
+void GpuSampler::ensureCapacity(int rows, int vocab, bool needLogitBuffer) {
   const size_t logitCount = static_cast<size_t>(rows) * static_cast<size_t>(vocab);
-  if (logitCount > buffers_->logitCapacity) {
+  if (needLogitBuffer && logitCount > buffers_->logitCapacity) {
     cudaFree(buffers_->logits);
     buffers_->logits = nullptr;
     buffers_->logitCapacity = 0;
@@ -727,17 +736,18 @@ void GpuSampler::ensureCapacity(int rows, int vocab) {
   }
 }
 
-void GpuSampler::upload(const float* logits, int rows, int vocab, const SamplingParams* params,
-                        const float* uniforms) {
+void GpuSampler::uploadRows(const float* logits, const float* d_logits, int rows, int vocab,
+                            const SamplingParams* params, const float* uniforms) {
   if (rows < 0) {
     throw std::invalid_argument("rows must be >= 0");
   }
   checkVocab(vocab, false);
   rows_ = 0;
+  inputLogits_ = nullptr;
   if (rows == 0) {
     return;
   }
-  if (logits == nullptr || params == nullptr || uniforms == nullptr) {
+  if ((logits == nullptr && d_logits == nullptr) || params == nullptr || uniforms == nullptr) {
     throw std::invalid_argument("logits, params and uniforms must not be null");
   }
   GpuSamplerBuffers& b = *buffers_;
@@ -752,12 +762,27 @@ void GpuSampler::upload(const float* logits, int rows, int vocab, const Sampling
   }
   // A row that is not greedy keeps its probabilities in shared memory, which limits the vocabulary; an argmax does not.
   checkVocab(vocab, !allGreedy);
-  ensureCapacity(rows, vocab);
+  ensureCapacity(rows, vocab, d_logits == nullptr);
   const size_t n = static_cast<size_t>(rows);
-  check(cudaMemcpy(b.logits, logits, n * vocab * sizeof(float), cudaMemcpyHostToDevice), "copy logits");
+  if (d_logits == nullptr) {
+    check(cudaMemcpy(b.logits, logits, n * vocab * sizeof(float), cudaMemcpyHostToDevice), "copy logits");
+    inputLogits_ = b.logits;
+  } else {
+    inputLogits_ = d_logits;
+  }
   check(cudaMemcpy(b.config, b.hostConfig.data(), n * sizeof(RowConfig), cudaMemcpyHostToDevice), "copy row config");
   rows_ = rows;
   vocab_ = vocab;
+}
+
+void GpuSampler::upload(const float* logits, int rows, int vocab, const SamplingParams* params,
+                        const float* uniforms) {
+  uploadRows(logits, nullptr, rows, vocab, params, uniforms);
+}
+
+void GpuSampler::uploadDevice(const float* d_logits, int rows, int vocab, const SamplingParams* params,
+                              const float* uniforms) {
+  uploadRows(nullptr, d_logits, rows, vocab, params, uniforms);
 }
 
 double GpuSampler::run() {
@@ -772,9 +797,9 @@ double GpuSampler::run() {
   Timer timer;
 #endif
   if (impl_ == GpuImpl::Naive) {
-    launch_rows(sample_kernel<GpuImpl::Naive>, rows_, b.logits, b.config, vocab_, b.tokens);
+    launch_rows(sample_kernel<GpuImpl::Naive>, rows_, inputLogits_, b.config, vocab_, b.tokens);
   } else {
-    launch_rows(sample_kernel<GpuImpl::Optimized>, rows_, b.logits, b.config, vocab_, b.tokens);
+    launch_rows(sample_kernel<GpuImpl::Optimized>, rows_, inputLogits_, b.config, vocab_, b.tokens);
   }
 #ifdef __CUDACC__
   check(cudaEventRecord(b.stop), "cudaEventRecord");
@@ -793,6 +818,14 @@ void GpuSampler::download(int* tokens) {
   }
   check(cudaMemcpy(tokens, buffers_->tokens, static_cast<size_t>(rows_) * sizeof(int), cudaMemcpyDeviceToHost),
         "copy tokens");
+  // A token outside the vocabulary means a kernel bug or corrupted device memory, never a valid answer: say so here
+  // instead of handing an id like 2147483647 to the caller (the server would index its tokenizer with it).
+  for (int r = 0; r < rows_; ++r) {
+    if (tokens[r] < 0 || tokens[r] >= vocab_) {
+      throw std::runtime_error("the GPU sampler returned token " + std::to_string(tokens[r]) + " for row " +
+                               std::to_string(r) + ", outside the vocabulary of " + std::to_string(vocab_));
+    }
+  }
 }
 
 void GpuSampler::sampleRows(const float* logits, int rows, int vocab, const SamplingParams* params,
@@ -834,6 +867,19 @@ void GpuSampler::sampleRequests(Sampler* const* samplers, const float* logits, i
   std::vector<float> uniforms;
   drawUniforms(samplers, num_requests, vocab, &params, &uniforms);
   sampleRows(logits, num_requests, vocab, params.data(), uniforms.data(), tokens);
+}
+
+void GpuSampler::sampleRequestsDevice(Sampler* const* samplers, const float* d_logits, int num_requests, int vocab,
+                                      int* tokens) {
+  if (num_requests > 0 && d_logits == nullptr) {
+    throw std::invalid_argument("sampleRequestsDevice: null device logits");
+  }
+  std::vector<SamplingParams> params;
+  std::vector<float> uniforms;
+  drawUniforms(samplers, num_requests, vocab, &params, &uniforms);
+  uploadDevice(d_logits, num_requests, vocab, params.data(), uniforms.data());
+  run();
+  download(tokens);
 }
 
 // ---- Step by step ----

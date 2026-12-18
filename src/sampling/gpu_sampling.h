@@ -93,19 +93,30 @@ class GpuSampler {
   // same generator state on either device whoever shares the batch.
   void sampleRequests(Sampler* const* samplers, const float* logits, int num_requests, int vocab, int* tokens);
 
+  // The same, with the logits already on the device (d_logits is [num_requests, vocab], for example
+  // GpuEngine::deviceLogits() after a decode step): they are not copied to the host and back, only the row
+  // parameters go up and the tokens come down. Same tokens and same generator state as sampleRequests on the same
+  // values. The caller must have finished writing d_logits (the engine's decode step waits for its kernels).
+  void sampleRequestsDevice(Sampler* const* samplers, const float* d_logits, int num_requests, int vocab, int* tokens);
+
   // The same in three steps, to time them apart (bench_sampling): upload copies inputs to the device, run
   // launches the kernel and waits for it (returns its time in milliseconds), download copies the tokens back.
   void upload(const float* logits, int rows, int vocab, const SamplingParams* params, const float* uniforms);
+  // Like upload, but the logits are read where they are (device memory owned by the caller) instead of copied.
+  void uploadDevice(const float* d_logits, int rows, int vocab, const SamplingParams* params, const float* uniforms);
   double run();
   void download(int* tokens);
 
  private:
-  void ensureCapacity(int rows, int vocab);
+  void ensureCapacity(int rows, int vocab, bool needLogitBuffer);
+  void uploadRows(const float* logits, const float* d_logits, int rows, int vocab, const SamplingParams* params,
+                  const float* uniforms);
   void drawUniforms(Sampler* const* samplers, int num_requests, int vocab, std::vector<SamplingParams>* params,
                     std::vector<float>* uniforms) const;
 
   GpuImpl impl_;
   GpuSamplerBuffers* buffers_;
+  const float* inputLogits_ = nullptr;  // what run() reads: the sampler's own copy or the caller's device logits
   int rows_ = 0;
   int vocab_ = 0;
 };

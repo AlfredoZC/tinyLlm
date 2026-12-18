@@ -1236,7 +1236,8 @@ en el momento en que ocurre.
   planificador dentro de prefill y registra lo que se le pide).
 - **Por qué:** el muestreo va en el backend porque la GPU puede muestrear sin sacar los logits (D43); el resultado de una petición
   depende sólo de sus logits y de su `Sampler` (D40), no de dónde se calculó.
-- **Afecta a:** `GpuBackend` copia los logits al host y `GpuSampler::sampleRequests` los vuelve a subir (ver D100).
+- **Afecta a:** `GpuBackend` copiaba los logits al host y `GpuSampler::sampleRequests` los volvía a subir (ver D100). **Actualización:**
+  resuelto en D110, los logits se muestrean donde los dejó el motor.
 
 ### D92. Un pool de slots de KV reservado una vez; la petición sólo toma y devuelve un número (2026-12-17)
 - **Decisión:** el backend crea `numSlots` cachés al construirse (`CpuBackend`: un `KvCache` por slot; `GpuBackend`: un slot del
@@ -1370,6 +1371,7 @@ en el momento en que ocurre.
 - **Qué falta y por qué:** `decodeBatch` devuelve los logits al host y `sampleRequests` los sube otra vez; los logits del último paso
   están en la GPU (`GpuEngine::deviceLogits`) y un muestreo directo desde ahí ahorraría ese viaje (tamaño: `maxBatch × 1024 × 4`
   bytes por paso), pero `GpuSampler` hoy sólo acepta logits del host. Es una mejora de `src/sampling/`, que no toqué.
+  **Actualización:** resuelto en D110: `GpuBackend` usa `decodeBatchDevice` y `sampleRequestsDevice`, y los logits ya no pasan por el host.
 - **Estado de la verificación:** con `-DUSE_CUDA=ON` en la RTX 4050, `test_server_gpu` pasa (4 pruebas: mismos tokens greedy que la
   CPU, reproducible e independiente del lote) y el demo y el benchmark corren en la GPU (E36, E37). Pero `test_gpu_engine` (del
   motor, no mío) dio 10 de 15 pruebas fallidas cuando lo corrí, a las 03:00 del 2026-12-17, con el motor aún en edición por otra
@@ -1389,6 +1391,35 @@ en el momento en que ocurre.
 - **Alternativas:** `sleep_for` en `main` (la regla del enunciado es no dormir para esperar); medir sólo la mediana sin dispersión.
 - **Qué mide:** el cliente es de ciclo cerrado (envía, espera el future, repite); para 1, 4 y 16 clientes se reparten `max(8, 2 × clientes)`
   peticiones de 32 tokens. En el escenario de batching los clientes son igual al lote máximo, así el batch se llena.
+
+### D110. El muestreo de la GPU lee los logits donde el motor los dejó, sin pasar por el host (2026-12-17)
+- **Decisión:** dos puntos de entrada nuevos y el viejo intacto. `GpuEngine::decodeBatchDevice(slots, tokens, count)` hace el mismo paso
+  que `decodeBatch` (mismas validaciones y excepciones, mismos kernels en el mismo orden) pero no baja los logits: quedan en
+  `deviceLogits()`, filas `0..count-1` en el orden de `slots`, y `decodeBatch` es ahora `decodeBatchDevice` más la bajada.
+  `GpuSampler::sampleRequestsDevice(samplers, d_logits, n, vocab, tokens)` hace lo de `sampleRequests` (parámetros y un número `u`
+  por petición, sacados del `Sampler` de cada una, D40 y D43) pero el kernel lee `d_logits` en vez de una copia propia: sólo suben
+  los parámetros de las filas (16 bytes por fila) y sólo bajan los `n` ids. `GpuBackend::decodeStep` usa el camino nuevo; `prefill`
+  sigue con los logits en el host (una vez por petición, no por paso) y `sampleRequests` queda para los benchmarks y las pruebas.
+- **Por qué:** D100 dejó anotado el viaje de ida y vuelta: `decodeBatch` bajaba `batch × 1024 × 4` bytes por paso y `sampleRequests`
+  los volvía a subir. Una copia por PCIe desde memoria paginable cuesta decenas de microsegundos (D58, E45), del
+  orden del kernel de muestreo (E11 y E13: 6 a 39 µs según el lote y el corte), así que quitar dos copias pesa justo en el paso de decode de un lote chico.
+- **Por qué no hay carrera:** el motor y el muestreador usan el flujo por omisión de CUDA y `decodeBatchDevice` espera sus kernels
+  (`StepClock::stop`, que sincroniza) antes de volver; el lanzamiento del muestreo viene después en el mismo flujo, así que no puede
+  leer logits a medias. El nombre `stream` de `GpuEngineBuffers` es el flujo residual del modelo (un buffer de floats), no un flujo de CUDA.
+- **Un detalle que importa:** `GpuSampler` guarda el puntero que `run()` lee (`inputLogits_`); `upload` lo apunta a su copia y
+  `uploadDevice` al buffer del que llama. Cada subida lo reasigna, así que alternar `sampleRequests` y `sampleRequestsDevice` en el mismo
+  objeto no deja un puntero ajeno (hay una prueba de eso) y el buffer de logits propio sólo se reserva si alguien lo usa.
+- **Alternativas descartadas:** (1) que `GpuBackend` copie los logits dispositivo a dispositivo al buffer del muestreador: evita tocar
+  el muestreador pero agrega una copia y un buffer más de `maxBatch × vocab × 4` bytes; (2) que el motor llame al muestreador:
+  acopla `src/model/` con `src/sampling/`, que hoy no se conocen; (3) un solo kernel que haga el decode y el muestreo: mezcla dos
+  módulos y no deja medir cada parte.
+- **Pruebas:** `test_gpu_sampling` compara, token por token y con el estado del generador al final, el camino con logits del
+  dispositivo contra el del host con ambas versiones (`Naive` y `Optimized`), tres semillas (1, 99, 12345), lotes de 1, 2, 7, 16 y 64 filas,
+  20 pasos y una mezcla de peticiones greedy y muestreadas con cortes distintos; `test_gpu_engine` comprueba que
+  `decodeBatchDevice` deja bit a bit los mismos logits que devuelve `decodeBatch` y avanza los slots igual; y una prueba de rechazos
+  (logits nulos, vocabulario mayor que el límite). `test_server_gpu` (4 pruebas, mismos tokens greedy que la CPU) pasa sobre el camino
+  nuevo. Sin CUDA las mismas pruebas corren con una semilla y lotes de 1 y 3 filas.
+- **Estado:** `test_gpu_engine` pasa 17 de 17 en la RTX 4050 con CUDA; D100 anotaba 10 de 15 fallidas con el motor aún en edición.
 
 ## Problemas
 
@@ -1784,6 +1815,24 @@ en el momento en que ocurre.
 - **Consecuencia:** todos los números de E35 a E39 son preliminares, con las tablas rotuladas `prelim-`. Sirven para la forma de las
   curvas (flat en CPU secuencial, crece con el batch en GPU), no para el valor absoluto. Hay que repetirlos con la máquina quieta.
 - **Cómo evitarlo:** como en P20, mirar `uptime` y `ps` antes de medir y guardar el load en el registro de la corrida.
+
+### P62. Logits NaN en el muestreo de GPU: escritura fuera de la memoria compartida, empates inconsistentes y un token inválido (2026-12-17)
+- **Síntoma:** (revisión de seguridad) con una fila de logits todos NaN y `top_k = 5`, `select_top_k` escribía `p[INT_MAX]` (corrupción
+  silenciosa de memoria compartida) y devolvía el token 2147483647; con varias claves NaN, el orden `Naive` daba peligros de `racecheck` (las
+  líneas del ordenamiento por enumeración) y un token distinto en cada corrida. En el servidor, una sola fila así hacía fallar todo el lote.
+- **Causa:** `comes_first` con una clave NaN es falso en las dos direcciones, así que ningún elemento "viene antes" de otro: el orden de
+  enumeración asigna el mismo puesto a dos elementos y se pisan; y el bloque de selección marca lo ya elegido con NaN y toma como "mejor"
+  el índice `INT_MAX` cuando todo el resto es NaN, sin comprobar. La CPU no tiene el problema de memoria (no hay memoria compartida) pero tampoco
+  da un resultado con sentido: la fila entera de NaN contamina la suma y el sorteo cae al último puesto con peso (token `vocab - 1`, y 12 en una
+  fila con tres NaN en mi prueba); no hay un comportamiento de la CPU que igualar, sólo uno que no rompe nada.
+- **Solución:** (a) `softmax_stats` guarda `-INFINITY` donde el logit escalado es NaN, así que las claves son un orden total; (b)
+  `select_top_k` no escribe cuando el mejor índice es `INT_MAX`; (c) `GpuSampler::download` comprueba que cada token está en `[0, vocab)`
+  y lanza `std::runtime_error` si no; (d) pruebas con filas todo NaN, con tres NaN, con `+inf`, todo `-inf` y normales, `Naive` y `Optimized`, `top_k` 0, 1, 5,
+  32 (selección) y 33, 40 (orden completo), dos corridas iguales entre sí, el token nunca en una posición NaN si hay otra con peso, y las filas
+  normales con el token de la CPU, y el lote con una fila NaN: las otras filas igual que la CPU. `racecheck` sobre `test_gpu_sampling`: sin peligros.
+  Un NaN pasa a ser un logit que nunca sale mientras otro token tenga peso; una fila sin ningún logit utilizable contesta un token del vocabulario, siempre el mismo.
+- **Cómo evitarlo:** cualquier clave que entre a una ordenación o a una selección tiene que ser un orden total: sanear en la entrada, no
+  en cada comparación; y todo índice que sale de un `argmax` de bloque se comprueba contra su centinela antes de indexar.
 
 ## Experimentos realizados
 
@@ -2395,6 +2444,26 @@ en el momento en que ocurre.
 - **Lectura:** el pool ahorra 2 a 3 ms por petición y evita reservar 3 MiB cada vez, pero con peticiones de cientos de milisegundos no
   es lo que domina (1 a 3 %). La razón fuerte del pool es D92 (memoria máxima fija y nada que reservar en el camino de servicio).
 
+### E45. Cuánto ahorra el muestreo de la GPU sobre los logits que ya están en el dispositivo (2026-12-17)
+- **Pregunta:** ¿cuánto cuesta por paso el viaje de ida y vuelta de los logits de D100 y cuánto se gana con D110?
+- **Método:** un programa de una sola vez (no se guarda en el repositorio) con el modelo entrenado (6 capas, d_model 256, vocabulario 1024),
+  `GpuEngine` y `GpuSampler` optimizados, cada petición con temperatura 0,8, top-k 40 y top-p 0,95 y contexto 20; un paso es
+  `decodeBatch` + `sampleRequests` (camino del host) o `decodeBatchDevice` + `sampleRequestsDevice` (camino nuevo), con `steady_clock` del paso
+  completo, mediana de 50 pasos tras 10 de calentamiento, tres rondas alternadas de cada camino y la mediana de las rondas, lotes de 1, 4, 16 y 64
+  peticiones. Dos corridas de seguido. **Preliminar:** otras líneas de trabajo usaban la máquina (carga de 5 a 15 en 16 CPU lógicas) y la GPU es
+  compartida con el escritorio de Windows (WDDM).
+- **Resultado (ms por paso, camino del host / camino nuevo / ahorro), corrida 1 y corrida 2:** lote 1: 0,556 / 0,518 / 0,038 y 0,473 / 0,452 / 0,021;
+  lote 4: 0,584 / 0,536 / 0,048 y 0,513 / 0,481 / 0,032; lote 16: 0,842 / 0,787 / 0,055 y 0,955 / 0,752 / 0,203; lote 64: 1,537 / 1,394 / 0,143 y 1,512 / 1,414 /
+  0,098. El ahorro es de 0,02 a 0,20 ms por paso (4 a 21 %, la mayoría entre 6 y 9 %).
+- **Lectura:** el ahorro crece con el lote porque lo que se evita es una copia de `batch × 1024 × 4` bytes en cada sentido (4 KiB a 256 KiB), pero es
+  chico frente al paso entero (decode + muestreo de 0,45 a 1,5 ms): casi todo el costo está en los kernels del motor y en la latencia fija de las
+  copias y las sincronizaciones que quedan (subir los parámetros del muestreo, bajar los ids). Dos corridas anteriores con la máquina más cargada
+  (y, una de ellas, con un proceso mío de prueba que quedó girando sin saberlo, ver el cierre de esta entrada) dieron 0,0 a 0,5 ms: el ahorro
+  medido es del orden de la dispersión entre corridas, así que no se debe citar como una cifra, sólo como "unos pocos por ciento por paso".
+  Hay que repetirlo con la máquina quieta (`bench_server --device gpu` antes y después de D110 mide el efecto sobre los tokens por segundo).
+- **Un descuido mío:** una corrida de compute-sanitizer que corté a mano dejó su proceso de prueba (`test_gpu_sampling`) girando 26 minutos
+  y consumiendo 5 núcleos; contaminó dos mediciones y la duración de `test_gpu_bpe` (317 s en lugar de 14 s) hasta que lo vi en `ps`. Se descartaron y se repitieron.
+
 ## Pendientes de diseño
 
 - **Estado del muestreo por petición (servidor), resuelto en D40, D92 y D98:** `sample_requests` y
@@ -2415,7 +2484,8 @@ en el momento en que ocurre.
   0,6 TFLOP/s), atención de decode con las claves partidas entre bloques para una sola solicitud ("flash decoding", E17),
   atención de prefill con mosaicos de K y V compartidos entre consultas, memoria del host fijada y flujos para solapar las
   copias (E20), un anillo de `window` posiciones en la caché con ventana (D15), y las mediciones finales de E15 a E20 con la
-  máquina quieta (`--preliminary 0`).
+  máquina quieta (`--preliminary 0`). El muestreo de `GpuSampler` directo sobre `deviceLogits()` sin pasar por el host ya está
+  hecho (D110).
 
 ## Ideas de experimentos (para la bitácora)
 - Tamaño del catálogo: 512, 1024 y 2048.

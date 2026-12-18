@@ -55,9 +55,9 @@ void GpuBackend::decodeStep(const DecodeItem* items, int count, int* nextTokens)
     tokens_.push_back(items[i].token);
     samplerPtrs_.push_back(items[i].sampler);
   }
-  // One engine call for the whole batch; the logits come to the host and the sampler copies them back (D100).
-  engine_.decodeBatch(engineSlots_.data(), tokens_.data(), count, logits_.data());
-  sampler_.sampleRequests(samplerPtrs_.data(), logits_.data(), count, static_cast<int>(vocab), nextTokens);
+  // The logits of the step stay on the device and the sampler reads them there (D110): no copy to the host and back.
+  engine_.decodeBatchDevice(engineSlots_.data(), tokens_.data(), count);
+  sampler_.sampleRequestsDevice(samplerPtrs_.data(), engine_.deviceLogits(), count, static_cast<int>(vocab), nextTokens);
 }
 
 }  // namespace tinyllm
