@@ -24,6 +24,11 @@ raw="results/profiles/raw"
 build="build-bench-cuda"
 mkdir -p "${raw}"
 
+# generate and server_demo in the Release CUDA build of the benchmarks (scripts/bench_ours.sh builds only the bench_* programs
+# there, and a fresh Colab session has neither)
+cmake -S . -B "${build}" -DCMAKE_BUILD_TYPE=Release -DUSE_CUDA=ON > /dev/null
+cmake --build "${build}" --target generate server_demo -j 4 > /dev/null
+
 # torch.compile needs Python.h (see scripts/bench_torch.sh)
 python_version="$("${python_bin}" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')"
 user_headers="${HOME}/pydev/root/usr/include"
@@ -64,8 +69,14 @@ echo "== ncu"
 metrics=gpu__time_duration.sum,dram__bytes_read.sum,dram__bytes_write.sum,sm__sass_thread_inst_executed_op_ffma_pred_on.sum,sm__sass_thread_inst_executed_op_fadd_pred_on.sum,sm__sass_thread_inst_executed_op_fmul_pred_on.sum,sm__warps_active.avg.pct_of_peak_sustained_active,dram__throughput.avg.pct_of_peak_sustained_elapsed,sm__throughput.avg.pct_of_peak_sustained_elapsed,sm__cycles_elapsed.avg.per_second,launch__grid_size,launch__block_size,launch__occupancy_limit_registers,launch__occupancy_limit_shared_mem,launch__registers_per_thread
 run_ncu() {  # name weights impl prompt tokens
   wait_quiet
-  ncu --clock-control none --csv --page raw --metrics "${metrics}" --target-processes all "${build}/generate" \
-    --weights "$2" --device gpu --impl "$3" --prompt "$4" --tokens "$5" > "${raw}/ncu_$1.csv" 2> "${raw}/ncu_$1.err"
+  # ncu needs access to the GPU performance counters; where it is refused (a Colab session can refuse it) the capture is
+  # dropped with a warning, the other profiles go on, and profile_summary.py leaves that configuration out (assignment 6.6:
+  # then compute bandwidth and FLOP/s from the own counts and timings, and say so).
+  if ! ncu --clock-control none --csv --page raw --metrics "${metrics}" --target-processes all "${build}/generate" \
+      --weights "$2" --device gpu --impl "$3" --prompt "$4" --tokens "$5" > "${raw}/ncu_$1.csv" 2> "${raw}/ncu_$1.err"; then
+    echo "warning: ncu failed for $1 (see ${raw}/ncu_$1.err); this configuration is left out of the ncu tables" >&2
+    rm -f "${raw}/ncu_$1.csv"
+  fi
 }
 run_ncu scale_opt export/scale_1024x12/weights.bin optimized "${prompt_long}" 3
 run_ncu scale_naive export/scale_1024x12/weights.bin naive "${prompt_long}" 3

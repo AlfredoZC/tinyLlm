@@ -1629,6 +1629,33 @@ en el momento en que ocurre.
   distribución; cada hueco se cierra con el mismo programa y las mismas opciones que la sesión final, así las filas nuevas se pueden poner al
   lado de las viejas. Los problemas de esta sesión están en P78 a P80 y los resultados en E63 a E67.
 
+### D135. Las mediciones de la segunda sesión pasan a los scripts y al notebook (2026-12-19)
+- **Decisión:** lo que D134 corrió con comandos sueltos queda en los scripts que llama el notebook de Colab, para que el notebook
+  reproduzca todas las tablas del informe (entregables de la consigna). `scripts/bench_ours.sh --gpu-engine` mide los seis modelos de
+  escalado (antes sólo `scale_1024x12`) y el grupo `s2_batch16_ctx2048` (S2 con lote 16 del marcador, que `make_scoreboard.py` lee y que
+  ningún script generaba); `--server` agrega `concurrency_cpu_across8` y `batching_cpu_across8` (las filas `cpu-across-8` del informe,
+  que también se habían corrido a mano) y `latencies_gpu_summary` y `latencies_cpu_mt_summary`, que escriben
+  `latencies_gpu.csv` y `latencies_cpu_mt.csv` con `--latencies` (el resumen va a `latencies_*_summary.csv`, porque `--latencies` y `--csv`
+  no pueden ser el mismo archivo); el modo nuevo `--corpus-sweep` (incluido en `--gpu`) arma los prefijos de 0,25, 0,5, 1 y 2 MiB cortados
+  en el último salto de línea (los mismos bytes que en D134: 261.970, 524.117, 1.048.489 y 2.097.095) y el corpus entero, mide GPU naive y
+  optimizada, CPU con 1, 4 y 6 hilos (`CORPUS_SWEEP_THREADS`) y Hugging Face, y escribe `gpu_tokenizer/corpus_sweep.csv` y
+  `cpu_mt/tokenizer_corpus_sweep.csv`. `scripts/bench_torch_scale.sh` (nuevo) mide PyTorch en la GPU sobre los otros cinco modelos, cada
+  caso en su proceso (P78), con la caché al azar sólo si el lote 16 con prefill falla, y une las partes en `results/torch/scale_<cfg>_cuda.csv`
+  con el nombre del modelo delante del caso. El notebook llama a `bench_torch_scale.sh` y a `profile_gpu.sh` (instala `nsight-systems-cli` si
+  falta); `profile_gpu.sh` compila `generate` y `server_demo` en `build-bench-cuda` (antes suponía que ya estaban), y una captura de `ncu`
+  que falla por permisos se omite con un aviso en vez de cortar el script (la consigna, sección 6.6, pide en ese caso calcular ancho de
+  banda y FLOP/s con las cuentas propias).
+- **Cambio de comportamiento:** cada grupo de `bench_ours.sh` reescribe sólo su CSV y su log, y `all.csv` une, en el orden de los grupos,
+  los CSV de los grupos del modo que están en la carpeta (así una corrida con `BENCH_ONLY` no lo vacía), menos `kernels_cpu_mt` y
+  `latencies_*`, que nunca estuvieron en él; antes cada modo borraba todos los `.csv` y `.log` de su carpeta y unía todos los CSV que
+  encontraba, lo que borraba los archivos de otras series (`corpus_sweep.*`, `latencies_*`) al repetir un modo. Con esta regla, unir los CSV
+  de grupo guardados da exactamente las mismas filas que los `all.csv` guardados de `gpu_engine` (1446), `gpu_sampling` (168), `server` (81)
+  y `gpu_tokenizer` (33).
+- **Verificación:** `--plan-only --gpu` lista los comandos de D134; `--smoke` de `--server`, `--corpus-sweep` y del grupo `scale_512x6` de
+  `--gpu-engine` terminan con código 0 sin tocar `results/`; `bench_torch_scale.sh` sobre `scale_512x6` en una carpeta temporal da las mismas
+  12 filas que `results/torch/scale_512x6_cuda.csv` (mismos casos y modos), con medianas a menos de un 13 % de las guardadas (la máquina no
+  estaba en reposo: carga de hasta 1,9). Los números del informe no se volvieron a medir.
+
 ## Problemas
 
 ### P1. CMake no compila un `.cu` como C++ aunque se le fuerce el lenguaje (2026-12-14)
@@ -2192,6 +2219,18 @@ en el momento en que ocurre.
 - **Solución:** los cuatro logs se filtraron con `scripts/sanitize_paths.sh` y los scripts siguientes (tokenizador) pasan también el `echo` por el
   filtro. Se comprobó con `grep` que ningún log de la sesión tiene `/home/`, `/mnt/c` ni el nombre del usuario.
 - **Cómo evitarlo:** todo lo que va a un log de `results/` pasa por el filtro, no sólo la salida del programa.
+
+### P81. `bench_torch_scale.sh` perdía filas compiladas de S3 (2026-12-19)
+- **Síntoma:** la primera prueba sobre `scale_512x6` escribió 10 filas en vez de 12: faltaban S3 compilado con 128 y 512 tokens; el log
+  decía `S3 compiled failed: CalledProcessError: Command '['/usr/bin/gcc', '/tmp/.../__triton_launcher.c', ...`.
+- **Causa:** el mismo hueco de P4: `torch.compile` compila con gcc un lanzador de Triton que necesita `Python.h`, y el script nuevo no
+  exportaba el `CPATH` a los encabezados de `scripts/fetch_python_headers.sh` que sí exporta `scripts/bench_torch.sh`. Con prompt 32 y
+  2048 no falló porque esos lanzadores ya estaban en la caché de Triton. `bench_torch.py` atrapa la excepción y sigue, así que el script
+  terminó con código 0.
+- **Corrección:** el mismo bloque de `CPATH` de `bench_torch.sh` al principio de `bench_torch_scale.sh`.
+- **Verificación:** la segunda prueba da las 12 filas (D135).
+- **Lección:** un script nuevo que llama a `torch.compile` copia la preparación del entorno del script que ya funciona; y una prueba de
+  humo no basta con el código de salida: hay que contar las filas contra las de referencia.
 
 ## Experimentos realizados
 

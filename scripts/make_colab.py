@@ -124,9 +124,11 @@ contra PyTorch falle si falta algún modelo exportado, en vez de saltearse.
     md("""
 ## 7. Mediciones
 
-`bench_torch.sh` mide PyTorch (Torch-CPU, Torch-GPU y `torch.compile`) y `bench_ours.sh --all` mide
-el motor propio: CPU-seq, el barrido de CPU-mt, la GPU (kernels, motor, muestreo, tokenizador) y el
-servidor. Cada punto es la mediana de 10 corridas después de 3 de calentamiento.
+`bench_torch.sh` mide PyTorch (Torch-CPU, Torch-GPU y `torch.compile`) y `bench_torch_scale.sh`, PyTorch
+en la GPU con los otros cinco modelos de escala (512 × 6 a 1024 × 6). `bench_ours.sh --all` mide el motor
+propio: CPU-seq, el barrido de CPU-mt, la GPU (kernels, motor con los seis modelos de escala, muestreo,
+tokenizador, el barrido del tokenizador sobre prefijos del corpus) y el servidor, con la latencia de cada
+pedido. Cada punto es la mediana de 10 corridas después de 3 de calentamiento.
 
 Por defecto se mide sólo la parte de GPU (`--gpu`), que en una T4 toma minutos. La parte de CPU
 (CPU-seq con el modelo de escalado y el barrido de 1 a 16 hilos) tarda varias horas y en los 2 núcleos
@@ -135,11 +137,25 @@ de Colab no muestra la escala; para medirla igual, poné `MEDIR_TODO = True`. Co
 """),
     code("""
 !scripts/bench_torch.sh python3
+!scripts/bench_torch_scale.sh python3
 """),
     code("""
 MEDIR_TODO = False  # True: también CPU-seq y el barrido de hilos (varias horas)
 modo = "--all" if MEDIR_TODO else "--gpu"
 !BENCH_PYTHON=python3 scripts/bench_ours.sh {modo}
+"""),
+    md("""
+### Perfiles (Nsight Systems y Nsight Compute)
+
+`profile_gpu.sh` captura con `nsys` una petición y un lote de 16 (rangos NVTX `tokenize`, `prefill`,
+`decode` y `sample`), el mismo bucle en PyTorch, y con `ncu` las métricas del roofline. Genera los
+timelines (`results/profiles/timeline_*.png`) y las tablas. Si Colab no trae `nsys`, la celda instala
+`nsight-systems-cli`; si `ncu` no tiene permiso para leer los contadores, esa parte se omite con un aviso.
+Los `.nsys-rep` quedan en `results/profiles/raw/` para abrirlos en Nsight Systems en una laptop.
+"""),
+    code("""
+!which nsys || (apt-get -qq update && apt-get -qq install -y nsight-systems-cli)
+!scripts/profile_gpu.sh python3
 """),
     md("""
 ## 8. La demo del servidor

@@ -63,9 +63,10 @@ Never load a `.pt` checkpoint from a source you do not trust: PyTorch checkpoint
 | 5. Scaling models | `scripts/export_scaling.sh` | `export/scale_*` |
 | 6. Tests | `./run_all_tests.sh` | |
 | 7. PyTorch timings | `scripts/bench_torch.sh` | `results/torch/` |
+| 7b. PyTorch on the other scaling models | `scripts/bench_torch_scale.sh` (GPU, 512x6 to 1024x6; S2 batch 1 and 16, S3) | `results/torch/scale_<cfg>_cuda.csv` |
 | 8. Our timings | `scripts/bench_ours.sh` | `results/ours/cpu_seq/` |
 | 8b. CPU thread sweep | `scripts/bench_ours.sh --sweep` | `results/ours/cpu_mt/` |
-| 8c. GPU parts | `scripts/bench_ours.sh --gpu` (or `--gpu-engine`, `--gpu-sampling`, `--server`, `--gpu-tokenizer`; `--all` runs 8, 8b and 8c; `--smoke` is a tiny run that measures nothing; `bench_server --latencies PATH` also writes the latency of every request) | `results/ours/gpu_engine/`, `gpu_sampling/`, `server/`, `gpu_tokenizer/` |
+| 8c. GPU parts | `scripts/bench_ours.sh --gpu` (or `--gpu-engine`, `--gpu-sampling`, `--server`, `--gpu-tokenizer`, `--corpus-sweep`; `--all` runs 8, 8b and 8c; `--smoke` is a tiny run that measures nothing; `bench_server --latencies PATH` also writes the latency of every request, which `--server` does in `latencies_gpu.csv` and `latencies_cpu_mt.csv`) | `results/ours/gpu_engine/`, `gpu_sampling/`, `server/`, `gpu_tokenizer/` (`corpus_sweep.csv`), `cpu_mt/tokenizer_corpus_sweep.csv` |
 | 8d. Scoreboard S1 to S7 | `python scripts/make_scoreboard.py` | `results/scoreboard.csv` |
 | 8e. Profiles (nsys, ncu, roofline) | `scripts/profile_gpu.sh` | `results/profiles/` (raw files in `results/profiles/raw/`, not versioned) |
 

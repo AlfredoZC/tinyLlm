@@ -37,13 +37,14 @@
 #
 # GPU parts (a build with -DUSE_CUDA=ON in build-bench-cuda, results in results/ours/<group>/; the commands and what each
 # mode runs are described above run_gpu_modes below):
-#   scripts/bench_ours.sh --gpu-engine | --gpu-sampling | --server | --gpu-tokenizer | --gpu | --all   [--plan-only] [--smoke]
+#   scripts/bench_ours.sh --gpu-engine | --gpu-sampling | --server | --gpu-tokenizer | --corpus-sweep | --gpu | --all   [--plan-only] [--smoke]
 #
-# Usage: scripts/bench_ours.sh [--plan-only] [--sweep] [--gpu-engine] [--gpu-sampling] [--server] [--gpu-tokenizer] [--gpu] [--all] [--smoke]
+# Usage: scripts/bench_ours.sh [--plan-only] [--sweep] [--gpu-engine] [--gpu-sampling] [--server] [--gpu-tokenizer] [--corpus-sweep] [--gpu] [--all] [--smoke]
 # Environment: BENCH_BUDGET_SECONDS (default 150), BENCH_OUT_DIR (default results/ours/cpu_seq), BENCH_ONLY (group filter),
 #              BENCH_THREADS (CPU threads of the engine and the tokenizer groups, default 1),
 #              BENCH_CUDA_BUILD_DIR (default build-bench-cuda), BENCH_GPU_OUT_ROOT (default results/ours),
-#              BENCH_PRELIMINARY (GPU modes: 1 marks the rows as preliminary, default 0).
+#              BENCH_PRELIMINARY (GPU modes: 1 marks the rows as preliminary, default 0),
+#              CORPUS_SWEEP_THREADS (CPU thread counts of --corpus-sweep, default "1 4 6").
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -69,16 +70,17 @@ for argument in "$@"; do
     --sweep) sweep=1 ;;
     --smoke) smoke=1 ;;
     --all) run_all=1 ;;
-    --gpu) add_gpu_mode gpu_engine gpu_sampling server gpu_tokenizer ;;
+    --gpu) add_gpu_mode gpu_engine gpu_sampling server gpu_tokenizer corpus_sweep ;;
     --gpu-engine) add_gpu_mode gpu_engine ;;
     --gpu-sampling) add_gpu_mode gpu_sampling ;;
     --server) add_gpu_mode server ;;
     --gpu-tokenizer) add_gpu_mode gpu_tokenizer ;;
-    *) echo "usage: $0 [--plan-only] [--sweep] [--gpu-engine] [--gpu-sampling] [--server] [--gpu-tokenizer] [--gpu] [--all] [--smoke]" >&2; exit 2 ;;
+    --corpus-sweep) add_gpu_mode corpus_sweep ;;
+    *) echo "usage: $0 [--plan-only] [--sweep] [--gpu-engine] [--gpu-sampling] [--server] [--gpu-tokenizer] [--corpus-sweep] [--gpu] [--all] [--smoke]" >&2; exit 2 ;;
   esac
 done
 if (( smoke )) && (( ! run_all )) && (( ${#gpu_modes[@]} == 0 )); then
-  echo "error: --smoke goes with a GPU mode (--gpu-engine, --gpu-sampling, --server, --gpu-tokenizer or --gpu)" >&2
+  echo "error: --smoke goes with a GPU mode (--gpu-engine, --gpu-sampling, --server, --gpu-tokenizer, --corpus-sweep or --gpu)" >&2
   exit 2
 fi
 
@@ -97,14 +99,26 @@ wait_for_quiet_machine() {
 # ---- GPU modes (a build with -DUSE_CUDA=ON in build-bench-cuda) ----
 # Each mode runs the benchmark programs of its part with --runs 10 --warmup 3 (the median of 10 runs or more, assignment
 # 6.2) and writes one CSV and one log per group into results/ours/<directory>/ (BENCH_GPU_OUT_ROOT replaces
-# results/ours). Groups are "name|program|arguments". With --plan-only only the commands are printed.
+# results/ours). Groups are "name|program|arguments"; @DIR@ in the arguments is replaced by the output directory. Each group
+# rewrites only its own CSV and log, and all.csv joins the CSVs of the mode's groups that are in the directory, so a run with
+# BENCH_ONLY keeps the other groups in it. Left out of all.csv (not_joined below): kernels_cpu_mt (the CPU-mt side of the kernel
+# crossover, read from its own file) and the latencies_* groups (their files have other columns). With --plan-only only the
+# commands are printed.
 #   --gpu-engine    results/ours/gpu_engine/     bench_gpu_engine: kernels, linear dispatch, prefill/decode/no-KV/batch/PCIe on the
-#                                                trained model, prefill/decode on the 1024x12 model and on its two window models
+#                                                trained model and on the six scaling models (512x6, 512x12, 768x6, 768x12, 1024x6,
+#                                                1024x12), prefill/decode on the two window models of 1024x12
 #   --gpu-sampling  results/ours/gpu_sampling/   bench_sampling --device gpu: top-p and greedy, naive and optimized, and the steps
-#   --server        results/ours/server/         bench_server: concurrency, batching and the metrics counters, on the CPU and the GPU
+#   --server        results/ours/server/         bench_server: concurrency, batching and the metrics counters, on the CPU and the GPU,
+#                                                and the latency of every request (latencies_gpu.csv, latencies_cpu_mt.csv, written by
+#                                                --latencies; the summary of those runs goes to latencies_*_summary.csv)
 #   --gpu-tokenizer results/ours/gpu_tokenizer/  bench_tokenizer --device gpu, naive and optimized, and reference/bench_hf_tokenizer.py
 #                                                (Hugging Face tokenizers; BENCH_PYTHON, default ~/venvs/tinyllm/bin/python)
-#   --gpu           the four above
+#   --corpus-sweep  results/ours/gpu_tokenizer/corpus_sweep.{csv,log} and results/ours/cpu_mt/tokenizer_corpus_sweep.{csv,log}:
+#                   bench_tokenizer (GPU naive and optimized, CPU with CORPUS_SWEEP_THREADS threads) and Hugging Face on prefixes of
+#                   0.25, 0.5, 1 and 2 MiB of the corpus, each cut at the last line break before that size, and on the whole
+#                   corpus (decisiones.md E65);
+#                   the prefixes go to a temporary directory and are deleted at the end
+#   --gpu           the five above
 #   --all           cpu_seq (no option), the thread sweep (--sweep) and --gpu, one after another
 #   --smoke         with a GPU mode: one run per case, tiny sizes, output in a temporary directory that is deleted:
 #                   proves that every command starts and writes its CSV, and measures nothing.
@@ -120,7 +134,12 @@ gpu_groups_for() {
       echo "kernels_cpu_mt|bench_gpu_engine|--part kernels --impl none --cpu 0 --cpu-mt 2,4,6,8,12,16 ${prelim}"
       echo "linear_dispatch|bench_gpu_engine|--part linear ${prelim}"
       echo "trained|bench_gpu_engine|--export export/trained --part prefill,decode,nokv,batch,pcie ${prelim}"
-      echo "scale_1024x12|bench_gpu_engine|--export export/scale_1024x12 --part prefill,decode,nokv,batch,pcie --lengths 32,128,512,2048 ${prelim}"
+      local cfg
+      for cfg in 512x6 512x12 768x6 768x12 1024x6 1024x12; do
+        echo "scale_${cfg}|bench_gpu_engine|--export export/scale_${cfg} --part prefill,decode,nokv,batch,pcie --lengths 32,128,512,2048 ${prelim}"
+      done
+      # S2 of the scoreboard: 16 requests at context 2048 on the largest model (scripts/make_scoreboard.py reads this file)
+      echo "s2_batch16_ctx2048|bench_gpu_engine|--export export/scale_1024x12 --part batch --batches 16 --batch-context 2048 ${prelim}"
       echo "window_w128|bench_gpu_engine|--export export/scale_1024x12_w128 --part prefill,decode --lengths 128,512,2048 ${prelim}"
       echo "window_w512|bench_gpu_engine|--export export/scale_1024x12_w512 --part prefill,decode --lengths 128,512,2048 ${prelim}"
       ;;
@@ -135,8 +154,13 @@ gpu_groups_for() {
       echo "metrics|bench_server|--only metrics ${prelim}"
       echo "concurrency_cpu|bench_server|--device cpu --only concurrency ${prelim}"
       echo "batching_cpu|bench_server|--device cpu --only batching ${prelim}"
+      # CPU-mt with 8 threads, one request per thread (the "cpu-across-8" rows of the report)
+      echo "concurrency_cpu_across8|bench_server|--device cpu --threads 8 --cpu-mode across --only concurrency ${prelim}"
+      echo "batching_cpu_across8|bench_server|--device cpu --threads 8 --cpu-mode across --only batching ${prelim}"
       echo "concurrency_gpu|bench_server|--device gpu --only concurrency ${prelim}"
       echo "batching_gpu|bench_server|--device gpu --only batching ${prelim}"
+      echo "latencies_gpu_summary|bench_server|--device gpu --only concurrency ${prelim} --latencies @DIR@/latencies_gpu.csv"
+      echo "latencies_cpu_mt_summary|bench_server|--device cpu --threads 8 --cpu-mode across --only concurrency ${prelim} --latencies @DIR@/latencies_cpu_mt.csv"
       ;;
     gpu_tokenizer)
       echo "naive|bench_tokenizer|--device gpu --impl naive"
@@ -159,6 +183,111 @@ smoke_arguments() {
   esac
 }
 
+# --corpus-sweep: the tokenizer on prefixes of the corpus, to find from which corpus size the GPU wins (decisiones.md E65).
+# $1 = CUDA build dir, $2 = CPU build dir, $3 = output root, $4 = runs, $5 = warm-up runs.
+run_corpus_sweep() {
+  local cuda_build_dir="$1" cpu_build_dir="$2" out_root="$3" runs="$4" warmup="$5"
+  local gpu_dir="${out_root}/gpu_tokenizer" cpu_dir="${out_root}/cpu_mt"
+  local threads_list="${CORPUS_SWEEP_THREADS:-1 4 6}"
+  # labels of the prefixes: a size in MiB, or "full" for the whole corpus
+  local labels=(0.25MiB 0.5MiB 1MiB 2MiB full)
+  (( smoke )) && labels=(0.02MiB)
+  echo "==== corpus_sweep -> ${gpu_dir}/corpus_sweep.csv, ${cpu_dir}/tokenizer_corpus_sweep.csv"
+  local prefix_dir
+  prefix_dir="$(mktemp -d)"
+  # the prefixes are copies of the corpus: removed also when a measurement fails and set -e ends the script
+  corpus_sweep_tmp="${prefix_dir}"
+  trap 'rm -rf "${corpus_sweep_tmp}"' EXIT
+  # Each prefix is cut at the last line break before the size, the line break included, so no line is split.
+  local label
+  for label in "${labels[@]}"; do
+    if [[ "${label}" == full ]]; then
+      cp data/corpus.txt "${prefix_dir}/corpus_full.txt"
+      continue
+    fi
+    awk -v mib="${label%MiB}" 'BEGIN { printf "%d\n", mib * 1048576 }' > "${prefix_dir}/bytes"
+    head -c "$(cat "${prefix_dir}/bytes")" data/corpus.txt > "${prefix_dir}/cut.txt"
+    local keep
+    keep=$(wc -c < "${prefix_dir}/cut.txt")
+    if [[ "$(tail -c 1 "${prefix_dir}/cut.txt" | od -An -c | tr -d ' ')" != '\n' ]]; then
+      # drop the partial last line (tail -n 1 of a file that does not end in a line break is that partial line)
+      keep=$(( keep - $(tail -n 1 "${prefix_dir}/cut.txt" | wc -c) ))
+    fi
+    head -c "${keep}" "${prefix_dir}/cut.txt" > "${prefix_dir}/corpus_${label}.txt"
+  done
+  rm -f "${prefix_dir}/cut.txt" "${prefix_dir}/bytes"
+  # name|log/CSV prefix|command words (@CORPUS@ is the prefix file)
+  local groups=() threads
+  for label in "${labels[@]}"; do
+    groups+=("gpu_naive_${label}|gpu|${cuda_build_dir}/bench_tokenizer --corpus @CORPUS@ --device gpu --impl naive")
+    groups+=("gpu_optimized_${label}|gpu|${cuda_build_dir}/bench_tokenizer --corpus @CORPUS@ --device gpu --impl optimized")
+    groups+=("hf_${label}|gpu|python:reference/bench_hf_tokenizer.py --corpus @CORPUS@ --skip-noregex")
+    for threads in ${threads_list}; do
+      groups+=("cpu_t${threads}_${label}|cpu|${cpu_build_dir}/bench_tokenizer --corpus @CORPUS@ --threads ${threads}")
+    done
+  done
+  local entry name side group_side command_line log
+  if (( plan_only )); then
+    for entry in "${groups[@]}"; do
+      IFS='|' read -r name side command_line <<< "${entry}"
+      echo "== corpus_sweep/${name}: ${command_line} --runs ${runs} --warmup ${warmup}"
+    done
+    rm -rf "${prefix_dir}"
+    trap - EXIT
+    return
+  fi
+  mkdir -p "${gpu_dir}" "${cpu_dir}"
+  local gpu_log="${gpu_dir}/corpus_sweep.log" cpu_log="${cpu_dir}/tokenizer_corpus_sweep.log"
+  for log in "${gpu_log}" "${cpu_log}"; do
+    {
+      echo "corpus prefixes (cut at a line break; not in the repository):"
+      for label in "${labels[@]}"; do
+        echo "  corpus_${label}.txt $(wc -c < "${prefix_dir}/corpus_${label}.txt") bytes"
+      done
+    } > "${log}"
+  done
+  local parts_dir="${prefix_dir}/parts"
+  mkdir -p "${parts_dir}"
+  for entry in "${groups[@]}"; do
+    IFS='|' read -r name side command_line <<< "${entry}"
+    local corpus_file="${prefix_dir}/corpus_${name##*_}.txt"
+    local log="${gpu_log}"
+    [[ "${side}" == cpu ]] && log="${cpu_log}"
+    local words
+    read -r -a words <<< "${command_line//@CORPUS@/${corpus_file}}"
+    if [[ "${words[0]}" == python:* ]]; then
+      words=("${BENCH_PYTHON:-${HOME}/venvs/tinyllm/bin/python}" "${words[0]#python:}" "${words[@]:1}")
+    fi
+    (( smoke )) || wait_for_quiet_machine
+    echo "== ${name}: load before $(cut -d' ' -f1-3 /proc/loadavg)" | tee -a "${log}"
+    echo "== ${name}: ${command_line//@CORPUS@/<tmp>/corpus_${name##*_}.txt} --runs ${runs} --warmup ${warmup}" | tee -a "${log}"
+    "${words[@]}" --runs "${runs}" --warmup "${warmup}" --csv "${parts_dir}/${name}.csv" 2>&1 \
+        | scripts/sanitize_paths.sh | tee -a "${log}"
+    echo "== ${name}: load after $(cut -d' ' -f1-3 /proc/loadavg)" | tee -a "${log}"
+    if [[ ! -s "${parts_dir}/${name}.csv" ]]; then
+      echo "error: corpus_sweep/${name} wrote no CSV" >&2
+      exit 1
+    fi
+  done
+  # One CSV per side, the header once, the groups in the order they ran.
+  local out csv
+  for side in gpu cpu; do
+    out="${gpu_dir}/corpus_sweep.csv"
+    [[ "${side}" == cpu ]] && out="${cpu_dir}/tokenizer_corpus_sweep.csv"
+    : > "${out}"
+    for entry in "${groups[@]}"; do
+      IFS='|' read -r name group_side command_line <<< "${entry}"
+      [[ "${group_side}" == "${side}" ]] || continue
+      csv="${parts_dir}/${name}.csv"
+      [[ -s "${out}" ]] || head -1 "${csv}" > "${out}"
+      tail -n +2 "${csv}" >> "${out}"
+    done
+    echo "== done: ${out}"
+  done
+  rm -rf "${prefix_dir}"
+  trap - EXIT
+}
+
 run_gpu_modes() {
   local cuda_build_dir="${BENCH_CUDA_BUILD_DIR:-build-bench-cuda}"
   local out_root="${BENCH_GPU_OUT_ROOT:-results/ours}"
@@ -172,7 +301,9 @@ run_gpu_modes() {
     smoke_corpus="${smoke_dir}/corpus_small.txt"
     head -c 20000 data/corpus.txt > "${smoke_corpus}"
   fi
-  for needed in data/corpus.txt data/tokenizer/merges.txt export/trained/weights.bin export/scale_1024x12/weights.bin \
+  for needed in data/corpus.txt data/tokenizer/merges.txt export/trained/weights.bin export/scale_512x6/weights.bin \
+                export/scale_512x12/weights.bin export/scale_768x6/weights.bin export/scale_768x12/weights.bin \
+                export/scale_1024x6/weights.bin export/scale_1024x12/weights.bin \
                 export/scale_1024x12_w128/weights.bin export/scale_1024x12_w512/weights.bin data/val.bin; do
     if [[ ! -s "${needed}" ]]; then
       echo "error: ${needed} not found (run scripts/train_model.sh and scripts/export_scaling.sh)" >&2
@@ -187,8 +318,21 @@ run_gpu_modes() {
     cmake -S . -B "${cuda_build_dir}" -DCMAKE_BUILD_TYPE=Release -DUSE_CUDA=ON > /dev/null
     cmake --build "${cuda_build_dir}" --target bench_gpu_engine bench_sampling bench_server bench_tokenizer -j 4 > /dev/null
   fi
+  local cpu_build_dir="build-bench"
+  local mode_name
+  for mode_name in "${gpu_modes[@]}"; do
+    if [[ "${mode_name}" == corpus_sweep ]] && (( ! plan_only )); then
+      echo "== building (Release, CPU) in ${cpu_build_dir}"
+      cmake -S . -B "${cpu_build_dir}" -DCMAKE_BUILD_TYPE=Release -DUSE_CUDA=OFF > /dev/null
+      cmake --build "${cpu_build_dir}" --target bench_tokenizer -j 4 > /dev/null
+    fi
+  done
   local mode group name executable arguments directory
   for mode in "${gpu_modes[@]}"; do
+    if [[ "${mode}" == corpus_sweep ]]; then
+      run_corpus_sweep "${cuda_build_dir}" "${cpu_build_dir}" "${out_root}" "${max_runs_gpu}" "${warmup_gpu}"
+      continue
+    fi
     case "${mode}" in
       gpu_engine|gpu_sampling|gpu_tokenizer) directory="${out_root}/${mode}" ;;
       server) directory="${out_root}/server" ;;
@@ -196,7 +340,6 @@ run_gpu_modes() {
     echo "==== ${mode} -> ${directory}"
     if (( ! plan_only )); then
       mkdir -p "${directory}"
-      rm -f "${directory}"/*.csv "${directory}"/*.log
       {
         echo "date: $(date -Iseconds)"
         echo "gpu: $(nvidia-smi --query-gpu=name,driver_version --format=csv,noheader 2>/dev/null || echo unknown)"
@@ -209,11 +352,11 @@ run_gpu_modes() {
         echo "preliminary: ${BENCH_PRELIMINARY:-0}  smoke: ${smoke}"
       } > "${directory}/environment.txt"
     fi
-    local first=1
     while IFS='|' read -r name executable arguments; do
       if [[ -n "${BENCH_ONLY:-}" && ! "${name}" =~ ${BENCH_ONLY} ]]; then
         continue
       fi
+      arguments="${arguments//@DIR@/${directory}}"
       local extra=""
       (( smoke )) && extra="$(smoke_arguments "${mode}" "${name}")"
       # --runs / --warmup first: a group that sets its own --runs (the sampling ones) keeps it; smoke overrides everything.
@@ -240,16 +383,19 @@ run_gpu_modes() {
       fi
     done < <(gpu_groups_for "${mode}")
     if (( ! plan_only )); then
-      # One table per directory: the header once, then the rows of each file.
-      local csv
-      : > "${directory}/all.csv"
-      for csv in "${directory}"/*.csv; do
-        [[ "${csv}" == "${directory}/all.csv" ]] && continue
-        if [[ ! -s "${directory}/all.csv" ]]; then
-          head -1 "${csv}" > "${directory}/all.csv"
+      # One table per directory: the header once, then the rows of each group of this mode whose CSV is there, in the order
+      # of the groups (written to a temporary file first, so an interrupted join never leaves a half all.csv).
+      local csv not_joined='^(kernels_cpu_mt|latencies_.*)$' joined_tmp="${directory}/.all.csv.tmp"
+      : > "${joined_tmp}"
+      while IFS='|' read -r name executable arguments; do
+        csv="${directory}/${name}.csv"
+        [[ "${name}" =~ ${not_joined} || ! -s "${csv}" ]] && continue
+        if [[ ! -s "${joined_tmp}" ]]; then
+          head -1 "${csv}" > "${joined_tmp}"
         fi
-        tail -n +2 "${csv}" >> "${directory}/all.csv"
-      done
+        tail -n +2 "${csv}" >> "${joined_tmp}"
+      done < <(gpu_groups_for "${mode}")
+      mv "${joined_tmp}" "${directory}/all.csv"
       echo "== done: ${directory}/all.csv"
     fi
   done
