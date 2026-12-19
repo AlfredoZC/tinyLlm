@@ -1,0 +1,13 @@
+scenario,case,mode,median,min,max,unit
+S2,"scale_768x12: batch 1, context 2048",eager,6.6080,6.5501,6.6648,ms/token
+S2,"scale_768x12: batch 1, context 2048",compiled,6.4650,6.2645,6.7964,ms/token
+S2,"scale_768x12: batch 16, context 2048, cache filled at random",eager,28.3894,28.3383,28.6668,ms/token
+S2,"scale_768x12: batch 16, context 2048, cache filled at random",compiled,28.5549,28.4436,28.7705,ms/token
+S3,scale_768x12: prompt 32,eager,5.5595,5.4315,6.5110,ms to first token
+S3,scale_768x12: prompt 32,compiled,6.8754,6.6295,7.7213,ms to first token
+S3,scale_768x12: prompt 128,eager,5.8734,5.6292,10.4689,ms to first token
+S3,scale_768x12: prompt 128,compiled,6.9265,6.1360,11.8392,ms to first token
+S3,scale_768x12: prompt 512,eager,20.3214,20.1843,20.7611,ms to first token
+S3,scale_768x12: prompt 512,compiled,19.7153,19.4538,20.1985,ms to first token
+S3,scale_768x12: prompt 2048,eager,115.6426,114.3663,117.3661,ms to first token
+S3,scale_768x12: prompt 2048,compiled,104.1438,102.0047,104.6674,ms to first token

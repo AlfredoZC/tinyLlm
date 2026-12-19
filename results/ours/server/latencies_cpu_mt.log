@@ -1,0 +1,17 @@
+== latencies_cpu_mt: load before 0.74 1.08 0.81 gpu 44 %, 0 MiB, 2595 MHz
+== latencies_cpu_mt: bench_server --runs 10 --warmup 3 --device cpu --threads 8 --cpu-mode across --only concurrency --preliminary 0 --latencies results/ours/server/latencies_cpu_mt.csv
+
+concurrency (max batch 16, 32 tokens per request)
+  srv-conc clients=1 throughput                                 cpu-across-8 median     460.5452 tokens/s  (min 437.2223, max 463.0439, 10 runs)
+  srv-conc clients=1 latency p50                                cpu-across-8 median      70.7754 ms  (min 69.3960, max 73.3006, 10 runs)
+  srv-conc clients=1 latency p95                                cpu-across-8 median      74.5548 ms  (min 73.8651, max 78.3049, 10 runs)
+  srv-conc clients=1 mean batch                                 cpu-across-8 median       1.0000 requests  (min 1.0000, max 1.0000, 10 runs)
+  srv-conc clients=4 throughput                                 cpu-across-8 median    1360.2548 tokens/s  (min 1251.3508, max 1453.6814, 10 runs)
+  srv-conc clients=4 latency p50                                cpu-across-8 median      93.2630 ms  (min 87.0591, max 102.2125, 10 runs)
+  srv-conc clients=4 latency p95                                cpu-across-8 median     102.5820 ms  (min 98.0912, max 121.6679, 10 runs)
+  srv-conc clients=4 mean batch                                 cpu-across-8 median       3.9365 requests  (min 3.8750, max 3.9365, 10 runs)
+  srv-conc clients=16 throughput                                cpu-across-8 median    1994.1980 tokens/s  (min 1976.8708, max 2031.9828, 10 runs)
+  srv-conc clients=16 latency p50                               cpu-across-8 median     254.2988 ms  (min 248.6946, max 257.8991, 10 runs)
+  srv-conc clients=16 latency p95                               cpu-across-8 median     263.4955 ms  (min 258.2322, max 271.0274, 10 runs)
+  srv-conc clients=16 mean batch                                cpu-across-8 median      15.5000 requests  (min 15.5000, max 15.5000, 10 runs)
+== latencies_cpu_mt: load after 1.52 1.22 0.86

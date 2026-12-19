@@ -1607,6 +1607,28 @@ en el momento en que ocurre.
 - **Nota:** el decode compilado de S7 emite "skipping cudagraphs due to mutated inputs" (la caché se escribe en el lugar): `reduce-overhead` no usa grafos de CUDA ahí
   y el resultado compilado es menos que lo que da en S1 (E57).
 
+### D134. Segunda sesión de medición: lo que faltaba para el informe (2026-12-19)
+- **Decisión:** una sesión corta en la misma máquina para cerrar los huecos de datos que encontró la auditoría del informe: (1) el motor de GPU
+  sobre los cinco modelos de escalado que no tenían filas de GPU (`scale_512x6`, `512x12`, `768x6`, `768x12`, `1024x6`; sólo `1024x12` estaba
+  medido), con el mismo comando que el grupo `scale_1024x12` de `scripts/bench_ours.sh`; (2) PyTorch en GPU (S2 y S3, eager y compilado) sobre
+  esos mismos cinco modelos; (3) el cruce GPU contra CPU del tokenizador en función del tamaño del corpus (prefijos de 0,25, 0,5, 1 y 2 MiB y el
+  corpus entero); (4) la distribución de la latencia por petición del servidor, que `bench_server` medía pero sólo resumía en p50 y p95 (opción
+  nueva `--latencies PATH`); (5) la salida de `./run_all_tests.sh --tsan` guardada como evidencia (`results/tests/tsan.log`).
+- **Cómo se corrió:** una medición a la vez, nada compilando al lado; antes de cada corrida, espera hasta que el promedio de carga de 1 minuto
+  baje de 1,0 y el de 5 minutos de 2,5 (más estricto que el 2,5 de `bench_ours.sh`, por P73 y la lección de medir después de una suite
+  pesada); la carga antes y después queda en cada `.log`; los logs pasan por `scripts/sanitize_paths.sh`. Binarios Release de `build-cpumt-cuda`
+  (con la corrección de P77) y `build-cpumt`. 10 corridas tras 3 de calentamiento en todo. Las filas nuevas del motor se agregaron al final
+  de `results/ours/gpu_engine/all.csv` y `scripts/make_scoreboard.py` vuelve a dar `results/scoreboard.csv` idéntico byte a byte (los casos
+  llevan el nombre del modelo y sólo `scale_1024x12` emite filas S2/S3). Los CSV de PyTorch de estos modelos llevan el nombre del modelo delante
+  del caso (`scale_512x6: prompt 32`), como los del motor, para que nunca compartan clave con las filas de `results/torch/cuda.csv`, que el
+  cargador de `report/build.py` lee sin `all.csv`. Las filas del tokenizador y del servidor quedan en carpetas con `all.csv` y no se agregaron
+  a él: son una serie aparte (otro corpus y otro formato). Los casos de PyTorch que no entraron en la memoria de la GPU en un solo proceso
+  (P78) se corrieron con dos ayudantes que ahora están en `reference/`: `s2_driver.py` (un caso de S2 en su propio proceso, con las mismas
+  funciones de `bench_torch.py`) y `s2_fill_driver.py` (el mismo paso con la caché llenada al azar).
+- **Por qué:** el informe citaba tendencias de escalado sólo con CPU, un cruce del tokenizador con un solo tamaño de corpus y latencias sin su
+  distribución; cada hueco se cierra con el mismo programa y las mismas opciones que la sesión final, así las filas nuevas se pueden poner al
+  lado de las viejas. Los problemas de esta sesión están en P78 a P80 y los resultados en E63 a E67.
+
 ## Problemas
 
 ### P1. CMake no compila un `.cu` como C++ aunque se le fuerce el lenguaje (2026-12-14)
@@ -2126,6 +2148,50 @@ en el momento en que ocurre.
 - **Cómo evitarlo:** no intercalar, en una misma corrida, referencias largas de CPU con mediciones cortas de GPU: medir cada dispositivo en su
   propia pasada. Dos filas que deberían coincidir (la misma función con la misma forma) son un control gratis; compararlas antes de cerrar
   una tabla habría encontrado esto en la sesión final.
+
+### P78. PyTorch se quedó sin memoria de GPU en S2 con lote 16 (2026-12-19)
+- **Síntoma:** `bench_torch.py --only S2,S3` sobre `scale_512x6` terminó con `torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 256.00 MiB.
+  GPU 0 has a total capacity of 6.00 GiB of which 2.88 GiB is free` en el prefill de 16 x 2047 tokens que prepara la caché del caso de lote 16,
+  después de medir el lote 1 eager y compilado. Lo mismo en los cinco modelos y, como control, en `scale_1024x12`, que en la sesión final (`cuda.csv`)
+  sí había corrido.
+- **Causa:** la GPU tenía menos memoria libre que en la sesión final: con la máquina quieta PyTorch veía 4,96 GiB libres de 6 y una prueba que reserva
+  bloques de 256 MiB hasta fallar llegó a 4,0 a 4,25 GiB; el resto lo tienen las aplicaciones de Windows abiertas (WDDM). Encima, el caso compilado de
+  lote 1 deja reservada su memoria en el mismo proceso. El fallo llega incluso con "2,4 GiB libres" según el mensaje: en WSL lo que se puede reservar
+  es menos que lo que se informa libre.
+- **Solución:** (1) `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` (sólo el asignador, no los kernels): con eso `512x6`, `512x12` y `768x6`
+  corrieron S2 y S3 enteros en un solo proceso, como la sesión final. (2) `768x12` y `1024x6` siguieron sin entrar: lote 1 y S3 se midieron cada uno en
+  su proceso, y el lote 16 en su proceso con la caché llenada con valores al azar en vez del prefill (`reference/s2_fill_driver.py`, que importa `reference/bench_torch.py` y usa sus mismas
+  funciones `decode_step`, `sample_top_p`, `median_ms` y `variants` de `bench_torch.py`; el tiempo de un paso de decode no depende de los valores de la caché).
+  El caso queda marcado en el CSV (`batch 16, context 2048, cache filled at random`). Control del método sobre los modelos que sí corrieron con el
+  prefill real: eager 11,40 contra 11,34 ms (`512x6`) y 14,24 contra 13,30 (`768x6`), alrededor de un 7 %; compilado 9,13 contra 10,34 y 14,98 contra
+  13,29 (de -12 a +13 %, el compilado varía así también entre dos procesos con el prefill real, E64). `scale_1024x12` con lote 16 no entra ni así
+  (necesita 3,8 GiB entre caché y pesos): ese caso sigue siendo el de `cuda.csv`.
+- **Cómo evitarlo:** medir PyTorch en GPU con el resto de las aplicaciones de Windows cerradas, o cada caso grande en su propio proceso; mirar
+  `torch.cuda.mem_get_info()` antes de empezar.
+
+### P79. La máquina virtual de WSL se cerró dos veces en medio de una medición (2026-12-19)
+- **Síntoma:** `wsl.exe` terminó con código 1 a la mitad de `bench_torch.py`, durante `torch.compile`; la siguiente llamada encontró WSL recién
+  arrancado (`/tmp` vacío). En el registro de Windows, la red de la máquina virtual se borra a las 01:36:22 y 01:42:57, y a las 01:42:54
+  `MSSQLSERVER` registra `There is insufficient system memory in resource pool 'internal'`. Memoria del anfitrión en ese momento: 15,7 GB de RAM,
+  1,0 GB de compromiso libre de 28,8 (los procesos de Windows abiertos comprometían 17,5 GB: varias ventanas de VS Code, dos SQL Server, Chrome,
+  Acrobat y otras aplicaciones).
+- **Causa:** el anfitrión se quedó sin memoria comprometible; `torch.compile` abre un grupo de procesos compiladores (uno por CPU lógica), y la
+  máquina virtual (hasta 10 GB por `.wslconfig`) creció hasta que Windows la cerró. No es un error del proyecto.
+- **Solución:** `TORCHINDUCTOR_COMPILE_THREADS=1` (cambia cuánto tarda la compilación, no el código compilado) en todas las corridas de PyTorch de la
+  sesión; las corridas interrumpidas se repitieron enteras. Antes de `run_all_tests.sh --tsan` se compilaron `build/` y `build-tsan/` con `-j 4`,
+  para que el `-j 16` del script no tenga nada que hacer. Aparte: WSL apaga la máquina virtual a los 60 s sin procesos; una llamada que llega justo
+  en ese momento falla con "Se ha forzado la interrupción de una conexión existente por el host remoto", y basta con repetirla.
+- **Cómo evitarlo:** antes de medir, mirar la memoria libre del anfitrión (`Get-CimInstance Win32_OperatingSystem`, `FreeVirtualMemory`) además
+  de la carga de WSL, y cerrar lo que no haga falta.
+
+### P80. Dos líneas de comando llegaron a los logs con la ruta del usuario (2026-12-19)
+- **Síntoma:** en los logs de PyTorch de la segunda pasada (`scale_768x12_cuda.log`, `scale_1024x6_cuda.log`, `scale_768x6_cuda_splitcheck.log`,
+  `scale_1024x12_cuda_control.log`) la línea que repite el comando mostraba la ruta del venv dentro del directorio personal.
+- **Causa:** el script de la sesión pasaba la salida del programa por `scripts/sanitize_paths.sh`, pero el `echo` del comando sólo por un `sed`
+  que reemplazaba la carpeta temporal.
+- **Solución:** los cuatro logs se filtraron con `scripts/sanitize_paths.sh` y los scripts siguientes (tokenizador) pasan también el `echo` por el
+  filtro. Se comprobó con `grep` que ningún log de la sesión tiene `/home/`, `/mnt/c` ni el nombre del usuario.
+- **Cómo evitarlo:** todo lo que va a un log de `results/` pasa por el filtro, no sólo la salida del programa.
 
 ## Experimentos realizados
 
@@ -2945,6 +3011,159 @@ en el momento en que ocurre.
 - **Conclusión:** contando las copias, la GPU le gana a CPU-mt en el prefill desde unas 16 filas en los productos (linear y unembed) y 128 consultas en la
   atención. En el decode de una sola petición el producto gana sólo porque los pesos ya están en la GPU, y la atención de una consulta
   empata o pierde: lo que hace ganar al decode en la GPU es el lote (E37) y no un kernel más rápido.
+
+### E63. Motor de GPU sobre los seis modelos de escalado (2026-12-19)
+- **Pregunta:** ¿cómo crecen el prefill, el decode y el lote del motor de GPU con el ancho (d_model 512, 768, 1024) y la profundidad (6 y 12
+  capas)? Hasta ahora sólo `scale_1024x12` tenía filas de GPU; las tendencias de escalado del informe salían de la CPU.
+- **Qué cambió:** nada en el código; se midieron los cinco modelos que faltaban.
+- **Método:** `build-cpumt-cuda/bench_gpu_engine --runs 10 --warmup 3 --export export/scale_<cfg> --part prefill,decode,nokv,batch,pcie --lengths 32,128,512,2048
+  --preliminary 0`, el comando del grupo `scale_1024x12` de `scripts/bench_ours.sh`, un modelo a la vez (`results/ours/gpu_engine/scale_<cfg>.{csv,log}`,
+  87 filas cada uno, agregadas a `all.csv`). Carga de 1 minuto entre 0,05 y 0,99 al empezar cada modelo (la del final de uno es la del comienzo
+  del siguiente); la GPU a 2580 MHz. Todos los lotes (hasta 64 con contexto 128) entraron en los 6 GB. 383 s en total.
+- **Resultado (ms; gpu-opt de punta a punta salvo que se diga; `scale_1024x12` es el de la sesión final):**
+
+  | Modelo | Parámetros | Prefill 2048 opt | Prefill 2048 ingenuo | Decode, contexto 2048 opt / ingenuo | Decode, contexto 32 | Lote 64 (contexto 128), tokens/s | KV del lote 64 |
+  |---|---|---|---|---|---|---|---|
+  | 512 x 6 | 20,5 M | 184,1 | 636,8 | 4,03 / 4,83 | 0,70 | 12428 | 192 MiB |
+  | 512 x 12 | 39,4 M | 340,5 | 1203,2 | 8,92 / 9,10 | 1,64 | 5720 | 384 MiB |
+  | 768 x 6 | 44,9 M | 332,9 | 1192,3 | 4,56 / 6,45 | 1,19 | 6075 | 288 MiB |
+  | 768 x 12 | 87,5 M | 721,2 | 2482,3 | 9,15 / 11,61 | 2,54 | 3358 | 576 MiB |
+  | 1024 x 6 | 78,8 M | 573,9 | 2040,7 | 5,61 / 8,47 | 2,07 | 3824 | 384 MiB |
+  | 1024 x 12 | 154,4 M | 1085,0 | 3882,5 | 10,50 / 15,72 | 3,87 | 2031 | 768 MiB |
+
+- **Lectura:** el prefill de 2048 tokens crece con los parámetros: de 7,0 a 9,0 ms por millón de parámetros en los seis modelos, y el
+  optimizado es de 3,44 a 3,58 veces más rápido que el ingenuo en todos (el producto de matrices domina en todos los tamaños). El decode con
+  contexto 2048 crece con la cantidad de capas y casi nada con el ancho: de 0,67 a 0,94 ms por capa (512: 0,67 y 0,74; 768: 0,76 y 0,76; 1024:
+  0,94 y 0,87); 12 capas cuestan de 1,87 a 2,21 veces lo que 6 con el mismo ancho. La atención de decode lanza un bloque por cabeza (8, 12 o 16)
+  y recorre las 2047 claves: con pocas cabezas la GPU queda medio vacía y el ancho no se nota (E62 vio lo mismo con lote 1). La ventaja del
+  optimizado en decode es mayor cuanto más ancho (1,20 y 1,02 veces con 512 x 6 y 512 x 12, 1,41 y 1,27 con 768, 1,51 y 1,50 con 1024), porque lo que
+  mejora es el producto de matrices, y con 512 x 12 el paso lo domina la atención. Control de consistencia: `1024x6` tarda 0,53 veces lo de
+  `1024x12` en prefill y en decode, que es la proporción de capas (6/12) más la parte fija (embedding y unembed).
+- **Conclusión:** en la GPU el prefill escala con los parámetros (el producto de matrices) y el decode de una sola petición con la profundidad
+  (la atención por capa); para el decode, duplicar el ancho cuesta mucho menos que duplicar las capas. El lote crece de 2031 a 12428 tokens/s
+  del modelo más grande al más chico.
+
+### E64. PyTorch en GPU sobre los mismos modelos: prefill y decode contra nuestro motor (2026-12-19)
+- **Pregunta:** ¿la distancia con PyTorch que mide el marcador en `scale_1024x12` (S2 y S3) se mantiene en los modelos más chicos?
+- **Qué cambió:** nada en `reference/bench_torch.py`. Por P78 y P79 las corridas usaron `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` y
+  `TORCHINDUCTOR_COMPILE_THREADS=1`.
+- **Método:** `reference/bench_torch.py --scale export/scale_<cfg>/model.pt --device cuda --only S2,S3 --runs 10 --warmup 3` (el `model.pt` del mismo export que
+  usó el motor; eager y `torch.compile(mode="reduce-overhead")`), `results/torch/scale_<cfg>_cuda.{csv,log}`. `512x6`, `512x12` y `768x6` en un
+  solo proceso, como la sesión final; `768x12` y `1024x6` con cada caso en su proceso (`reference/s2_driver.py` para S2) y el lote 16 con la caché
+  llenada al azar (P78, `reference/s2_fill_driver.py`). S4 no se corrió:
+  la atención sola depende del número de cabezas y no de la profundidad, y para d_model 1024 ya está en `cuda.csv`. Carga de 1 minuto de 0,08 a 0,99 al
+  empezar cada corrida. Controles: `scale_1024x12` repetido (`scale_1024x12_cuda_control.log`, sin CSV) contra `cuda.csv`: S2 lote 1 eager 7,71 contra
+  7,55 ms (+2 %), compilado 7,93 contra 8,56 (-7 %); S3 de 2048 eager 152,0 contra 155,0 (-2 %), compilado 163,4 contra 154,7 (+6 %); en los prefill
+  de menos de 10 ms la diferencia llega al 19 % en eager y al 61 % en compilado (prompt 32: 8,14 contra 5,05). El lote 16 de `1024x12` no entró ni
+  con la caché al azar. Valores atípicos repetidos antes de aceptarlos: el S3 de prompt 32 compilado de `512x12` dio 29,2 ms (mínimo 7,3) y repetido
+  6,83 (el CSV trae la repetición de todo el S3 de ese modelo; la primera corrida queda en el log); el S2 lote 1 compilado de `768x6` dio 19,98 ms en un
+  proceso aparte contra 2,98 en el original, y dos repeticiones de cada forma dieron de 3,16 a 3,43 (`scale_768x6_cuda_splitcheck.log`); en una de ellas
+  el lote 16 compilado dio 19,6 contra 13,3 eager. Unas 36 min con los intentos fallidos (corridas útiles: 289 s, 280 s, 140 s y 2 min).
+- **Resultado (ms; nuestro gpu-opt de E63; PyTorch eager / compilado; en S2 PyTorch incluye el top-p y nuestro decode no):**
+
+  | Modelo | Prefill 2048: nuestro | PyTorch | PyTorch / nuestro | Decode, contexto 2048: nuestro | PyTorch | PyTorch eager / nuestro | PyTorch lote 16 |
+  |---|---|---|---|---|---|---|---|
+  | 512 x 6 | 184,1 | 29,5 / 28,6 | 0,16 | 4,03 | 3,56 / 2,89 | 0,88 | 11,3 / 10,3 |
+  | 512 x 12 | 340,5 | 59,3 / 61,1 | 0,17 | 8,92 | 6,56 / 5,12 | 0,74 | 18,8 / 21,6 |
+  | 768 x 6 | 332,9 | 50,5 / 52,1 | 0,15 | 4,56 | 3,80 / 2,98 | 0,83 | 13,3 / 13,3 |
+  | 768 x 12 | 721,2 | 115,6 / 104,1 | 0,16 | 9,15 | 6,61 / 6,46 | 0,72 | 28,4 / 28,6 (caché al azar) |
+  | 1024 x 6 | 573,9 | 85,6 / 79,1 | 0,15 | 5,61 | 4,10 / 4,11 | 0,73 | 20,1 / 18,7 (caché al azar) |
+  | 1024 x 12 (`cuda.csv`) | 1085,0 | 155,0 / 154,7 | 0,14 | 10,50 | 7,55 / 8,56 | 0,72 | 34,2 / 34,9 |
+
+  Prefill corto (prompt 32, ms, nuestro / PyTorch eager): 2,49 / 2,89 y 5,01 / 5,63 en los de 512 (gana el nuestro), 4,27 / 2,73, 9,09 / 5,56,
+  7,78 / 2,98 y 14,55 / 6,69 en los demás.
+- **Lectura:** el prefill de 2048 de PyTorch eager es de 5,7 a 7,0 veces más rápido que el nuestro en los seis modelos, casi la misma razón en todos:
+  es el GEMM de cuBLAS contra nuestro producto (E57, D132), y no depende del tamaño. En decode con contexto 2048 PyTorch eager es de 1,13 a 1,39
+  veces más rápido aun contando su muestreo: 1,13 y 1,20 en los de 6 capas de 512 y 768, y de 1,36 a 1,39 en los otros cuatro. Con prompts de
+  32 tokens nuestro motor gana en los dos modelos de 512 (lanzamientos fijos de PyTorch contra un producto chico). El compilado no ayuda de forma
+  estable: entre procesos el mismo caso cambia de -12 a +13 % y a veces cae en un estado lento (de 1,5 a 6 veces); no se citan diferencias entre eager y
+  compilado menores que eso.
+- **Conclusión:** la distancia del marcador en `scale_1024x12` no es un efecto del modelo grande: el prefill queda de 5,7 a 7 veces detrás en todos los
+  tamaños y el decode de una petición entre 1,13 y 1,39 veces detrás.
+
+### E65. ¿Desde qué tamaño de corpus le gana la GPU a CPU-mt en el tokenizador? (2026-12-19)
+- **Pregunta:** E28 y E29 compararon con el corpus entero (3,9 MB). ¿Desde qué tamaño de corpus la GPU optimizada (de punta a punta, con copias)
+  le gana al mejor CPU-mt, en el entrenamiento de 768 fusiones y en la codificación?
+- **Qué cambió:** nada en el código. Prefijos del corpus cortados en el último salto de línea antes de 0,25, 0,5, 1 y 2 MiB: 261970, 524117, 1048489 y
+  2097095 bytes, y el corpus entero, 3940820 bytes (en `/tmp`, fuera del repositorio).
+- **Método:** `bench_tokenizer --runs 10 --warmup 3 --corpus <prefijo>` con `--device gpu --impl naive|optimized` (`build-cpumt-cuda`), `--threads 1`, `4`
+  (el mejor para entrenar, E28) y `6` (el mejor para codificar, E29) (`build-cpumt`), y `reference/bench_hf_tokenizer.py --runs 10 --warmup 3 --skip-noregex`
+  (el chequeo sin regex compara con los tokens del corpus entero, así que no aplica a un prefijo; el entrenamiento de Hugging Face corre 3 veces).
+  Cada dispositivo y tamaño en su propio proceso, primero toda la GPU y después la CPU (P77). La codificación usa las 768 fusiones de
+  `data/tokenizer/merges.txt`. Filas: `results/ours/gpu_tokenizer/corpus_sweep.{csv,log}` (GPU y Hugging Face) y `results/ours/cpu_mt/tokenizer_corpus_sweep.{csv,log}`
+  (CPU). Carga de 1 minuto de 0,69 a 0,99 y de 5 minutos de 0,35 a 1,04 al empezar cada corrida; 926 s. Repetición de control de la GPU optimizada en
+  0,25, 0,5 y 1 MiB y el corpus entero y de CPU-mt de 6 hilos en 0,25 y 0,5 MiB (`corpus_sweep_recheck.log`).
+- **Resultado (ms, mediana de 10; el mejor CPU-mt es el menor de 4 y 6 hilos):**
+
+  | Corpus | Entrenar 768: CPU-seq | mejor CPU-mt | GPU ingenua | GPU opt | HF | Codificar: CPU-seq | mejor CPU-mt | GPU opt | HF |
+  |---|---|---|---|---|---|---|---|---|---|
+  | 0,26 MB | 1171 | 489 (6 h) | 157 | 125,5 | 538 | 45,8 | 44,8 (6 h) | 60,0 | 69,7 |
+  | 0,52 MB | 1257 | 646 (6 h) | 171 | 134,3 | 537 | 99,7 | 82,5 (6 h) | 75,0 | 139,8 |
+  | 1,05 MB | 1502 | 884 (4 h) | 196 | 171,6 | 753 | 187,0 | 174,8 (6 h) | 66,1 | 328,8 |
+  | 2,10 MB | 2117 | 1289 (6 h) | 219 | 211,7 | 1054 | 378,7 | 302,6 (6 h) | 91,6 | 757,9 |
+  | 3,94 MB | 3084 | 1676 (4 h) | 280 | 234,4 | 1482 | 729,6 | 377,8 (6 h) | 95,1 | 1573 |
+
+  Repetición: GPU opt entrenar 768 134,7 / 155,1 / 164,6 / 211,1 y codificar 56,2 / 54,1 / 73,4 / 93,9 (0,26 / 0,52 / 1,05 / 3,94 MB); CPU-mt de 6 hilos codificar 44,1 y 86,9.
+- **Lectura:** entrenando, la GPU optimizada gana en todos los tamaños medidos: 3,9 veces al mejor CPU-mt con 0,26 MB y 7,2 con el corpus entero;
+  el cruce está por debajo de 0,25 MiB. Con 0,26 MB su tiempo (125 ms) es casi todo costo fijo de las 768 rondas (E30), mientras que el de la CPU
+  no baja de 489 ms porque cada ronda recorre la secuencia. Codificando, el cruce está entre 0,25 y 0,5 MiB: con 0,26 MB gana CPU-mt (44,8 contra 60,0;
+  en la repetición 44,1 contra 56,2), con 0,52 MB ya gana la GPU (82,5 contra 75,0; en la repetición 86,9 contra 54,1) y con el corpus entero 4,0 veces.
+  La codificación en la GPU tarda de 54 a 75 ms en todos los tamaños hasta 1 MB, con una dispersión de un 20 % entre corridas (mínimo y máximo de
+  45 a 83 ms con 0,26 MB): son las 768 pasadas con una lectura del largo cada una (E29, E30). El corpus entero codificado en la GPU da 94 a 95 ms en
+  esta sesión contra 80,8 ms en la final (con los mínimos 78,5 y 75,8), una diferencia entre sesiones; el entrenamiento coincide (234 y 211 contra
+  233). CPU-seq y CPU-mt del corpus entero quedan dentro de un 6 % de la sesión final (3084 contra 2920 y 1676 contra 1578).
+- **Conclusión:** con 768 fusiones la GPU optimizada conviene para entrenar desde el corpus más chico medido (0,25 MiB) y para codificar desde unos
+  0,5 MiB; por debajo de eso, codificar en la CPU con 6 hilos es más rápido porque la GPU paga un costo fijo de unos 50 ms.
+
+### E66. Distribución de la latencia por petición del servidor (2026-12-19)
+- **Pregunta:** E36 y E60 dan p50 y p95 de la latencia con 1, 4 y 16 clientes. ¿Cómo es la distribución entera y de qué partes está hecha?
+- **Qué cambió:** `bench_server --latencies PATH` escribe una fila por petición de cada corrida medida (sin las de calentamiento): modo, clientes,
+  corrida, índice de la petición, total y sus partes (tokenizar, cola, prefill, decode, de `Completion` en `src/server/request.h`); se valida como las
+  demás opciones (un nombre vacío, `--only batching|metrics` o la misma ruta que `--csv` son errores de uso, código 2; una ruta que no se
+  puede escribir falla con código 1 antes de medir) y lo prueba `tests/apps_error_paths.sh` (cuatro errores de uso, la ruta no escribible y una corrida que debe escribir el encabezado y 96 filas; la prueba falló antes del cambio con "unknown option --latencies" y pasa después).
+- **Método:** `bench_server --runs 10 --warmup 3 --only concurrency --preliminary 0 --latencies ...` con `--device gpu` y con `--device cpu --threads 8
+  --cpu-mode across` (las opciones de `concurrency_gpu` y `concurrency_cpu_across8` de la sesión final), `results/ours/server/latencies_{gpu,cpu_mt}.{csv,log}`,
+  480 filas cada uno (8, 8 y 32 peticiones por corrida para 1, 4 y 16 clientes, 10 corridas). Carga de 1 minuto 0,74 al empezar las dos. 4 s y 17 s.
+  Control: la mediana sobre las corridas del p50 y el p95 de cada corrida, calculada desde las filas con la misma interpolación que `percentile()`
+  de `src/server/metrics.cpp`, coincide con lo que imprime el programa en los seis casos (diferencia máxima 0,0001 ms, el redondeo de las filas);
+  en cada fila las cuatro partes suman el total con una diferencia de 0,0002 ms como máximo.
+- **Resultado (ms; todas las peticiones de las 10 corridas juntas; las partes son medias):**
+
+  | Modo, clientes | p10 | p50 | p90 | p95 | p99 | máx. | cola | prefill | decode |
+  |---|---|---|---|---|---|---|---|---|---|
+  | GPU, 1 | 15,1 | 16,6 | 23,2 | 24,4 | 27,3 | 27,7 | 0,03 | 0,81 | 17,1 |
+  | GPU, 4 | 17,9 | 21,4 | 29,1 | 29,4 | 31,6 | 31,6 | 0,68 | 2,07 | 19,7 |
+  | GPU, 16 | 32,8 | 38,2 | 41,8 | 43,6 | 44,4 | 48,5 | 1,80 | 7,61 | 28,6 |
+  | CPU 8 hilos entre peticiones, 1 | 61,4 | 70,7 | 75,0 | 75,8 | 77,4 | 79,1 | 0,04 | 14,3 | 55,6 |
+  | CPU 8 hilos entre peticiones, 4 | 78,0 | 96,2 | 114,6 | 116,6 | 121,7 | 121,7 | 8,56 | 18,1 | 67,5 |
+  | CPU 8 hilos entre peticiones, 16 | 242,9 | 254,9 | 268,6 | 269,2 | 270,3 | 271,0 | 11,97 | 38,3 | 204,4 |
+
+  Lo que imprime el programa (mediana de las 10 corridas): GPU p50 16,9 / 22,2 / 38,4 y p95 22,9 / 24,9 / 40,5; CPU p50 70,8 / 93,3 / 254,3 y p95 74,6 /
+  102,6 / 263,5; GPU 1768 / 5717 / 13150 tokens/s y CPU 461 / 1360 / 1994. Tokenizar cuesta de 0,007 a 0,034 ms por petición.
+- **Lectura:** la distribución es estrecha: el p99 queda a menos de 1,7 veces el p50 en los seis casos, y con 16 clientes a 1,16 veces en la GPU y 1,06 en la CPU
+  (todas las peticiones esperan lo mismo en un lote lleno). La cola larga relativa está con 1 y 4 clientes en la GPU (p90 1,4 veces el p50): son corridas
+  enteras más lentas, no peticiones sueltas (el p50 por corrida va de 15,4 a 21,1 ms con 1 cliente). El decode es de 72 a 95 % del total; con 16
+  clientes la cola y el prefill suben (en la GPU 1,8 y 7,6 ms: las peticiones que llegan esperan que el lote termine su paso y su prefill comparte
+  pasos con los decode de las demás). Frente a la sesión final (E36), la GPU dio p50 16,9 / 22,2 / 38,4 contra 18,6 / 19,2 / 34,9 y 13150 contra 14485
+  tokens/s con 16 clientes (-9 %), la CPU p50 254 contra 235 con 16 clientes (+8 %): la misma forma, con esta sesión un poco más lenta en la carga alta
+  (la memoria del anfitrión estaba casi agotada, P79).
+- **Conclusión:** el servidor no tiene colas largas: con 16 clientes el p99 está a 1,16 veces la mediana en la GPU; la latencia la decide el decode y, con
+  muchos clientes, la espera al lote.
+
+### E67. ThreadSanitizer: la salida completa guardada como evidencia (2026-12-19)
+- **Pregunta:** E46 registró que `./run_all_tests.sh --tsan` pasa sin carreras, pero la salida no estaba guardada. ¿Sigue pasando con el código de
+  hoy (incluida la opción `--latencies` de `bench_server` y la prueba nueva de `apps_error_paths`)?
+- **Qué cambió:** nada; es una corrida de pruebas, no de tiempos.
+- **Método:** `./run_all_tests.sh --tsan` (compilación de CPU en `build/` con todas sus pruebas, y después `build-tsan/` con `ENABLE_TSAN=ON`, cada
+  programa `test_*` bajo TSan con `halt_on_error=1` y `setarch -R`; `test_gpu_*` quedan fuera por omisión, D112), la salida entera por
+  `scripts/sanitize_paths.sh` en `results/tests/tsan.log` (con `environment.txt`). Por P79, `build/` y `build-tsan/` se compilaron antes con `-j 4`
+  (unos 90 s); la máquina con carga 0,91 al empezar.
+- **Resultado:** código de salida 0, 1001 s en total (16 min 41 s). Compilación de CPU: 12 pruebas sin etiqueta `gpu` pasan en 23 s (`apps_error_paths`
+  incluida, ahora con `bench_server`) y las 6 emuladas en 310 s (`test_gpu_engine` 169 s). Bajo TSan, 13 programas, todos con "0 failed" y sin ningún
+  aviso de ThreadSanitizer: `test_bench_common` 12 pruebas, `test_bpe_tokenizer` 30, `test_bpe_tokenizer_mt` 17, `test_build_smoke` 2, `test_cpu_engine` 22,
+  `test_cpu_ops` 27, `test_cpu_ops_mt` 6, `test_cuda_compat_smoke` 1, `test_sampling` 45, `test_server` 27, `test_server_gpu` 3, `test_thread_pool` 8,
+  `test_weights` 11 (211 pruebas); `test_gpu_bpe`, `test_gpu_engine`, `test_gpu_ops` y `test_gpu_sampling` saltadas por `TINYLLM_TSAN_SKIP`.
+- **Conclusión:** el código multihilo (pools, servidor, métricas) corre sin una carrera bajo TSan, y ahora hay un log que lo muestra.
 
 ## Pendientes de diseño
 

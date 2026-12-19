@@ -1,0 +1,211 @@
+corpus prefixes (cut at a line break; not in the repository):
+  corpus_0.25MiB.txt 261970 bytes
+  corpus_0.5MiB.txt 524117 bytes
+  corpus_1MiB.txt 1048489 bytes
+  corpus_2MiB.txt 2097095 bytes
+  corpus_full.txt 3940820 bytes
+== gpu_naive_0.25MiB: load before 0.69 0.35 0.14 gpu 0 %, 0 MiB, 2355 MHz
+== gpu_naive_0.25MiB: build-cpumt-cuda/bench_tokenizer --runs 10 --warmup 3 --corpus <tmp>/corpus_0.25MiB.txt --device gpu --impl naive
+device: gpu (gpu-naive)
+  tokenizer BPE training, 256 merges (vocab 512), 0.3 MB         gpu-naive   median      44.7358 ms  (min 40.1931, max 59.2524, 10 runs)
+  tokenizer BPE training, 256 merges (vocab 512), 0.3 MB         gpu-naive-kernel median      21.8510 ms  (min 20.1146, max 32.6208, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 0.3 MB         gpu-naive   median     118.2061 ms  (min 75.6334, max 134.3259, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 0.3 MB         gpu-naive-kernel median      59.5857 ms  (min 39.9291, max 68.6839, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 0.3 MB        gpu-naive   median     157.1758 ms  (min 130.4913, max 183.5382, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 0.3 MB        gpu-naive-kernel median      85.6008 ms  (min 73.1740, max 95.9276, 10 runs)
+  tokenizer BPE encoding, 0.3 MB, 768 merges                     gpu-naive   median      66.5895 ms  (min 56.4163, max 89.8262, 10 runs)
+  tokenizer BPE encoding, 0.3 MB, 768 merges                     gpu-naive   median       3.9341 MB/s  (min 2.9164, max 4.6435, 10 runs)
+  tokenizer BPE encoding, 0.3 MB, 768 merges                     gpu-naive   median 1260528.4282 tokens/s  (min 934448.5115, max 1487831.3096, 10 runs)
+  tokenizer BPE encoding, 0.3 MB, 768 merges                     gpu-naive-kernel median      34.1117 ms  (min 28.9924, max 46.2325, 10 runs)
+  tokenizer BPE encoding, 0.3 MB, 768 merges                     gpu-naive-kernel median       7.6798 MB/s  (min 5.6664, max 9.0358, 10 runs)
+  tokenizer BPE encoding, 0.3 MB, 768 merges                     gpu-naive-kernel median 2460680.9337 tokens/s  (min 1815560.9181, max 2895167.7319, 10 runs)
+== gpu_naive_0.25MiB: load after 0.72 0.36 0.14, 6 s
+== gpu_optimized_0.25MiB: load before 0.72 0.36 0.14 gpu 19 %, 0 MiB, 2355 MHz
+== gpu_optimized_0.25MiB: build-cpumt-cuda/bench_tokenizer --runs 10 --warmup 3 --corpus <tmp>/corpus_0.25MiB.txt --device gpu --impl optimized
+device: gpu (gpu-opt)
+  tokenizer BPE training, 256 merges (vocab 512), 0.3 MB         gpu-opt     median      45.8412 ms  (min 39.5516, max 62.0764, 10 runs)
+  tokenizer BPE training, 256 merges (vocab 512), 0.3 MB         gpu-opt-kernel median      25.2710 ms  (min 21.6720, max 34.2511, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 0.3 MB         gpu-opt     median      88.9977 ms  (min 74.5364, max 109.3550, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 0.3 MB         gpu-opt-kernel median      44.7208 ms  (min 39.1319, max 54.3753, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 0.3 MB        gpu-opt     median     125.5036 ms  (min 114.8894, max 167.9909, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 0.3 MB        gpu-opt-kernel median      69.7679 ms  (min 64.1965, max 85.5780, 10 runs)
+  tokenizer BPE encoding, 0.3 MB, 768 merges                     gpu-opt     median      59.9755 ms  (min 45.2037, max 83.3978, 10 runs)
+  tokenizer BPE encoding, 0.3 MB, 768 merges                     gpu-opt     median       4.3679 MB/s  (min 3.1412, max 5.7953, 10 runs)
+  tokenizer BPE encoding, 0.3 MB, 768 merges                     gpu-opt     median 1399537.6314 tokens/s  (min 1006477.1839, max 1856882.6573, 10 runs)
+  tokenizer BPE encoding, 0.3 MB, 768 merges                     gpu-opt-kernel median      26.2558 ms  (min 20.3090, max 31.8185, 10 runs)
+  tokenizer BPE encoding, 0.3 MB, 768 merges                     gpu-opt-kernel median       9.9776 MB/s  (min 8.2333, max 12.8992, 10 runs)
+  tokenizer BPE encoding, 0.3 MB, 768 merges                     gpu-opt-kernel median 3196936.5976 tokens/s  (min 2638028.0358, max 4133046.0912, 10 runs)
+== gpu_optimized_0.25MiB: load after 0.74 0.37 0.15, 5 s
+== gpu_naive_0.5MiB: load before 0.74 0.37 0.15 gpu 14 %, 0 MiB, 2355 MHz
+== gpu_naive_0.5MiB: build-cpumt-cuda/bench_tokenizer --runs 10 --warmup 3 --corpus <tmp>/corpus_0.5MiB.txt --device gpu --impl naive
+device: gpu (gpu-naive)
+  tokenizer BPE training, 256 merges (vocab 512), 0.5 MB         gpu-naive   median      60.2263 ms  (min 49.3282, max 74.2113, 10 runs)
+  tokenizer BPE training, 256 merges (vocab 512), 0.5 MB         gpu-naive-kernel median      33.0805 ms  (min 25.1424, max 42.6676, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 0.5 MB         gpu-naive   median     126.0955 ms  (min 98.2266, max 140.8743, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 0.5 MB         gpu-naive-kernel median      62.9560 ms  (min 54.6898, max 70.4951, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 0.5 MB        gpu-naive   median     171.0677 ms  (min 151.5052, max 183.0271, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 0.5 MB        gpu-naive-kernel median      90.3539 ms  (min 82.4956, max 93.1362, 10 runs)
+  tokenizer BPE encoding, 0.5 MB, 768 merges                     gpu-naive   median      70.3376 ms  (min 63.8047, max 79.1752, 10 runs)
+  tokenizer BPE encoding, 0.5 MB, 768 merges                     gpu-naive   median       7.4515 MB/s  (min 6.6197, max 8.2144, 10 runs)
+  tokenizer BPE encoding, 0.5 MB, 768 merges                     gpu-naive   median 2403310.1569 tokens/s  (min 2135050.3225, max 2649380.7982, 10 runs)
+  tokenizer BPE encoding, 0.5 MB, 768 merges                     gpu-naive-kernel median      35.8316 ms  (min 33.4251, max 38.0872, 10 runs)
+  tokenizer BPE encoding, 0.5 MB, 768 merges                     gpu-naive-kernel median      14.6272 MB/s  (min 13.7610, max 15.6803, 10 runs)
+  tokenizer BPE encoding, 0.5 MB, 768 merges                     gpu-naive-kernel median 4717711.4901 tokens/s  (min 4438311.5113, max 5057364.0492, 10 runs)
+== gpu_naive_0.5MiB: load after 0.76 0.38 0.15, 7 s
+== gpu_optimized_0.5MiB: load before 0.76 0.38 0.15 gpu 22 %, 0 MiB, 2355 MHz
+== gpu_optimized_0.5MiB: build-cpumt-cuda/bench_tokenizer --runs 10 --warmup 3 --corpus <tmp>/corpus_0.5MiB.txt --device gpu --impl optimized
+device: gpu (gpu-opt)
+  tokenizer BPE training, 256 merges (vocab 512), 0.5 MB         gpu-opt     median      62.0831 ms  (min 56.8913, max 65.9652, 10 runs)
+  tokenizer BPE training, 256 merges (vocab 512), 0.5 MB         gpu-opt-kernel median      28.0128 ms  (min 25.9706, max 32.5719, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 0.5 MB         gpu-opt     median      99.2124 ms  (min 84.9640, max 123.7436, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 0.5 MB         gpu-opt-kernel median      49.0756 ms  (min 41.7853, max 59.5075, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 0.5 MB        gpu-opt     median     134.3043 ms  (min 129.9650, max 163.5931, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 0.5 MB        gpu-opt-kernel median      71.3124 ms  (min 69.7018, max 83.4447, 10 runs)
+  tokenizer BPE encoding, 0.5 MB, 768 merges                     gpu-opt     median      75.0275 ms  (min 52.3428, max 84.5121, 10 runs)
+  tokenizer BPE encoding, 0.5 MB, 768 merges                     gpu-opt     median       6.9857 MB/s  (min 6.2017, max 10.0132, 10 runs)
+  tokenizer BPE encoding, 0.5 MB, 768 merges                     gpu-opt     median 2253081.7233 tokens/s  (min 2000223.0924, max 3229538.9204, 10 runs)
+  tokenizer BPE encoding, 0.5 MB, 768 merges                     gpu-opt-kernel median      33.8506 ms  (min 25.1934, max 39.1803, 10 runs)
+  tokenizer BPE encoding, 0.5 MB, 768 merges                     gpu-opt-kernel median      15.4832 MB/s  (min 13.3771, max 20.8038, 10 runs)
+  tokenizer BPE encoding, 0.5 MB, 768 merges                     gpu-opt-kernel median 4993797.4462 tokens/s  (min 4314494.5240, max 6709819.2762, 10 runs)
+== gpu_optimized_0.5MiB: load after 0.78 0.39 0.16, 5 s
+== gpu_naive_1MiB: load before 0.78 0.39 0.16 gpu 9 %, 0 MiB, 2355 MHz
+== gpu_naive_1MiB: build-cpumt-cuda/bench_tokenizer --runs 10 --warmup 3 --corpus <tmp>/corpus_1MiB.txt --device gpu --impl naive
+device: gpu (gpu-naive)
+  tokenizer BPE training, 256 merges (vocab 512), 1.0 MB         gpu-naive   median      68.6958 ms  (min 55.4607, max 73.9684, 10 runs)
+  tokenizer BPE training, 256 merges (vocab 512), 1.0 MB         gpu-naive-kernel median      41.0047 ms  (min 34.1725, max 43.2622, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 1.0 MB         gpu-naive   median     126.7170 ms  (min 100.7470, max 139.2338, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 1.0 MB         gpu-naive-kernel median      70.6736 ms  (min 59.4791, max 78.9356, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 1.0 MB        gpu-naive   median     196.1419 ms  (min 180.2518, max 206.6628, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 1.0 MB        gpu-naive-kernel median     114.7380 ms  (min 105.7585, max 119.1979, 10 runs)
+  tokenizer BPE encoding, 1.0 MB, 768 merges                     gpu-naive   median      87.4429 ms  (min 67.6276, max 100.5837, 10 runs)
+  tokenizer BPE encoding, 1.0 MB, 768 merges                     gpu-naive   median      11.9906 MB/s  (min 10.4240, max 15.5039, 10 runs)
+  tokenizer BPE encoding, 1.0 MB, 768 merges                     gpu-naive   median 3835177.5170 tokens/s  (min 3334129.2543, max 4958908.3366, 10 runs)
+  tokenizer BPE encoding, 1.0 MB, 768 merges                     gpu-naive-kernel median      47.3389 ms  (min 39.1178, max 54.3560, 10 runs)
+  tokenizer BPE encoding, 1.0 MB, 768 merges                     gpu-naive-kernel median      22.1486 MB/s  (min 19.2893, max 26.8034, 10 runs)
+  tokenizer BPE encoding, 1.0 MB, 768 merges                     gpu-naive-kernel median 7084219.1430 tokens/s  (min 6169677.6646, max 8573048.4200, 10 runs)
+== gpu_naive_1MiB: load after 0.80 0.40 0.16, 7 s
+== gpu_optimized_1MiB: load before 0.80 0.40 0.16 gpu 32 %, 0 MiB, 2115 MHz
+== gpu_optimized_1MiB: build-cpumt-cuda/bench_tokenizer --runs 10 --warmup 3 --corpus <tmp>/corpus_1MiB.txt --device gpu --impl optimized
+device: gpu (gpu-opt)
+  tokenizer BPE training, 256 merges (vocab 512), 1.0 MB         gpu-opt     median      63.3589 ms  (min 42.7662, max 68.7063, 10 runs)
+  tokenizer BPE training, 256 merges (vocab 512), 1.0 MB         gpu-opt-kernel median      35.7672 ms  (min 25.8717, max 37.2055, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 1.0 MB         gpu-opt     median     107.7682 ms  (min 94.1547, max 123.4860, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 1.0 MB         gpu-opt-kernel median      59.5366 ms  (min 52.9925, max 67.1805, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 1.0 MB        gpu-opt     median     171.6385 ms  (min 149.1143, max 189.1531, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 1.0 MB        gpu-opt-kernel median      98.5814 ms  (min 89.4019, max 109.0225, 10 runs)
+  tokenizer BPE encoding, 1.0 MB, 768 merges                     gpu-opt     median      66.0812 ms  (min 61.3395, max 83.2153, 10 runs)
+  tokenizer BPE encoding, 1.0 MB, 768 merges                     gpu-opt     median      15.8667 MB/s  (min 12.5997, max 17.0932, 10 runs)
+  tokenizer BPE encoding, 1.0 MB, 768 merges                     gpu-opt     median 5074954.1225 tokens/s  (min 4030017.5677, max 5467263.7396, 10 runs)
+  tokenizer BPE encoding, 1.0 MB, 768 merges                     gpu-opt-kernel median      31.8823 ms  (min 29.8495, max 42.9177, 10 runs)
+  tokenizer BPE encoding, 1.0 MB, 768 merges                     gpu-opt-kernel median      32.8862 MB/s  (min 24.4302, max 35.1258, 10 runs)
+  tokenizer BPE encoding, 1.0 MB, 768 merges                     gpu-opt-kernel median 10518656.3584 tokens/s  (min 7813997.0467, max 11234994.0599, 10 runs)
+== gpu_optimized_1MiB: load after 0.83 0.42 0.17, 5 s
+== gpu_naive_2MiB: load before 0.83 0.42 0.17 gpu 21 %, 0 MiB, 2355 MHz
+== gpu_naive_2MiB: build-cpumt-cuda/bench_tokenizer --runs 10 --warmup 3 --corpus <tmp>/corpus_2MiB.txt --device gpu --impl naive
+device: gpu (gpu-naive)
+  tokenizer BPE training, 256 merges (vocab 512), 2.1 MB         gpu-naive   median      76.5787 ms  (min 68.9621, max 93.0022, 10 runs)
+  tokenizer BPE training, 256 merges (vocab 512), 2.1 MB         gpu-naive-kernel median      54.3039 ms  (min 50.4780, max 62.0144, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 2.1 MB         gpu-naive   median     132.0543 ms  (min 121.8798, max 165.6753, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 2.1 MB         gpu-naive-kernel median      87.9850 ms  (min 83.9281, max 97.5104, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 2.1 MB        gpu-naive   median     219.2960 ms  (min 192.1290, max 251.9435, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 2.1 MB        gpu-naive-kernel median     139.2948 ms  (min 127.5302, max 156.2602, 10 runs)
+  tokenizer BPE encoding, 2.1 MB, 768 merges                     gpu-naive   median     108.0341 ms  (min 88.8834, max 119.4628, 10 runs)
+  tokenizer BPE encoding, 2.1 MB, 768 merges                     gpu-naive   median      19.4114 MB/s  (min 17.5544, max 23.5938, 10 runs)
+  tokenizer BPE encoding, 2.1 MB, 768 merges                     gpu-naive   median 6288097.7500 tokens/s  (min 5686532.9446, max 7642924.2324, 10 runs)
+  tokenizer BPE encoding, 2.1 MB, 768 merges                     gpu-naive-kernel median      64.5896 ms  (min 55.4311, max 68.2272, 10 runs)
+  tokenizer BPE encoding, 2.1 MB, 768 merges                     gpu-naive-kernel median      32.4680 MB/s  (min 30.7369, max 37.8325, 10 runs)
+  tokenizer BPE encoding, 2.1 MB, 768 merges                     gpu-naive-kernel median 10517614.2217 tokens/s  (min 9956869.3932, max 12255382.6742, 10 runs)
+== gpu_naive_2MiB: load after 0.84 0.43 0.18, 8 s
+== gpu_optimized_2MiB: load before 0.84 0.43 0.18 gpu 24 %, 0 MiB, 2580 MHz
+== gpu_optimized_2MiB: build-cpumt-cuda/bench_tokenizer --runs 10 --warmup 3 --corpus <tmp>/corpus_2MiB.txt --device gpu --impl optimized
+device: gpu (gpu-opt)
+  tokenizer BPE training, 256 merges (vocab 512), 2.1 MB         gpu-opt     median      67.8935 ms  (min 53.6953, max 81.4291, 10 runs)
+  tokenizer BPE training, 256 merges (vocab 512), 2.1 MB         gpu-opt-kernel median      38.9657 ms  (min 34.2614, max 45.5453, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 2.1 MB         gpu-opt     median     130.6142 ms  (min 105.9264, max 150.2592, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 2.1 MB         gpu-opt-kernel median      76.8373 ms  (min 68.4136, max 85.8153, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 2.1 MB        gpu-opt     median     211.6737 ms  (min 175.7041, max 227.4702, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 2.1 MB        gpu-opt-kernel median     122.7726 ms  (min 105.7432, max 131.2514, 10 runs)
+  tokenizer BPE encoding, 2.1 MB, 768 merges                     gpu-opt     median      91.6219 ms  (min 71.9953, max 110.4489, 10 runs)
+  tokenizer BPE encoding, 2.1 MB, 768 merges                     gpu-opt     median      22.8886 MB/s  (min 18.9870, max 29.1282, 10 runs)
+  tokenizer BPE encoding, 2.1 MB, 768 merges                     gpu-opt     median 7414483.2270 tokens/s  (min 6150616.8992, max 9435744.3518, 10 runs)
+  tokenizer BPE encoding, 2.1 MB, 768 merges                     gpu-opt-kernel median      43.7002 ms  (min 35.7700, max 52.1758, 10 runs)
+  tokenizer BPE encoding, 2.1 MB, 768 merges                     gpu-opt-kernel median      47.9882 MB/s  (min 40.1929, max 58.6272, 10 runs)
+  tokenizer BPE encoding, 2.1 MB, 768 merges                     gpu-opt-kernel median 15545217.7240 tokens/s  (min 13019999.5766, max 18991576.6255, 10 runs)
+== gpu_optimized_2MiB: load after 0.86 0.44 0.18, 8 s
+== gpu_naive_full: load before 0.86 0.44 0.18 gpu 14 %, 0 MiB, 2355 MHz
+== gpu_naive_full: build-cpumt-cuda/bench_tokenizer --runs 10 --warmup 3 --corpus <tmp>/corpus_full.txt --device gpu --impl naive
+device: gpu (gpu-naive)
+  tokenizer BPE training, 256 merges (vocab 512), 3.9 MB         gpu-naive   median     122.8846 ms  (min 111.6150, max 132.5486, 10 runs)
+  tokenizer BPE training, 256 merges (vocab 512), 3.9 MB         gpu-naive-kernel median      89.3694 ms  (min 85.4940, max 94.3900, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 3.9 MB         gpu-naive   median     222.2818 ms  (min 199.4151, max 230.9136, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 3.9 MB         gpu-naive-kernel median     153.4586 ms  (min 144.4234, max 155.8712, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 3.9 MB        gpu-naive   median     279.5629 ms  (min 264.3673, max 320.7278, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 3.9 MB        gpu-naive-kernel median     217.3684 ms  (min 210.7003, max 227.5319, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     gpu-naive   median     132.8600 ms  (min 111.0541, max 154.5416, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     gpu-naive   median      29.6614 MB/s  (min 25.5001, max 35.4856, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     gpu-naive   median 9655634.1338 tokens/s  (min 8300987.7295, max 11551554.9443, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     gpu-naive-kernel median      95.2988 ms  (min 87.0407, max 102.7867, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     gpu-naive-kernel median      41.3523 MB/s  (min 38.3398, max 45.2756, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     gpu-naive-kernel median 13461323.7482 tokens/s  (min 12480682.3062, max 14738489.1671, 10 runs)
+== gpu_naive_full: load after 0.88 0.46 0.19, 11 s
+== gpu_optimized_full: load before 0.88 0.46 0.19 gpu 50 %, 0 MiB, 2580 MHz
+== gpu_optimized_full: build-cpumt-cuda/bench_tokenizer --runs 10 --warmup 3 --corpus <tmp>/corpus_full.txt --device gpu --impl optimized
+device: gpu (gpu-opt)
+  tokenizer BPE training, 256 merges (vocab 512), 3.9 MB         gpu-opt     median      84.2934 ms  (min 70.1908, max 96.0032, 10 runs)
+  tokenizer BPE training, 256 merges (vocab 512), 3.9 MB         gpu-opt-kernel median      56.7640 ms  (min 51.9506, max 61.7062, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 3.9 MB         gpu-opt     median     167.5310 ms  (min 137.5546, max 176.8976, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 3.9 MB         gpu-opt-kernel median     113.0277 ms  (min 102.3243, max 116.9838, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 3.9 MB        gpu-opt     median     234.3769 ms  (min 218.9346, max 242.6342, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 3.9 MB        gpu-opt-kernel median     163.0484 ms  (min 155.8244, max 168.1542, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     gpu-opt     median      95.1471 ms  (min 78.4702, max 113.3178, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     gpu-opt     median      41.4182 MB/s  (min 34.7767, max 50.2206, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     gpu-opt     median 13482780.1764 tokens/s  (min 11320801.6713, max 16348209.6475, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     gpu-opt-kernel median      57.4048 ms  (min 49.4561, max 66.0474, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     gpu-opt-kernel median      68.6496 MB/s  (min 59.6665, max 79.6833, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     gpu-opt-kernel median 22347380.8272 tokens/s  (min 19423143.9279, max 25939144.6683, 10 runs)
+== gpu_optimized_full: load after 0.90 0.48 0.20, 8 s
+== hf_0.25MiB: load before 0.90 0.48 0.20 gpu 41 %, 0 MiB, 2580 MHz
+== hf_0.25MiB: ~/venvs/tinyllm/bin/python reference/bench_hf_tokenizer.py --runs 10 --warmup 3 --corpus <tmp>/corpus_0.25MiB.txt --skip-noregex
+  tokenizer BPE training, 256 merges (vocab 512), 0.3 MB                 hf-bytelevel-regex            248.947 ms  (min 243.701, max 250.015)
+  tokenizer BPE training, 512 merges (vocab 768), 0.3 MB                 hf-bytelevel-regex            389.594 ms  (min 377.155, max 412.988)
+  S6        BPE training, 768 merges (vocab 1024), 0.3 MB                hf-bytelevel-regex            537.928 ms  (min 532.040, max 539.450)
+  tokenizer BPE encoding, 0.3 MB, 768 merges                             hf-bytelevel-regex             69.656 ms  (min 67.732, max 71.554)
+  tokenizer BPE encoding, 0.3 MB, 768 merges                             hf-bytelevel-regex              3.761 MB/s  (min 3.661, max 3.868)
+  tokenizer BPE encoding, 0.3 MB, 768 merges                             hf-bytelevel-regex        1242575.198 tokens/s  (min 1209620.075, max 1277883.753)
+== hf_0.25MiB: load after 1.31 0.57 0.23, 5 s
+== hf_0.5MiB: load before 0.93 0.53 0.22 gpu 0 %, 0 MiB, 210 MHz
+== hf_0.5MiB: ~/venvs/tinyllm/bin/python reference/bench_hf_tokenizer.py --runs 10 --warmup 3 --corpus <tmp>/corpus_0.5MiB.txt --skip-noregex
+  tokenizer BPE training, 256 merges (vocab 512), 0.5 MB                 hf-bytelevel-regex            317.184 ms  (min 298.468, max 335.864)
+  tokenizer BPE training, 512 merges (vocab 768), 0.5 MB                 hf-bytelevel-regex            473.450 ms  (min 448.527, max 480.940)
+  S6        BPE training, 768 merges (vocab 1024), 0.5 MB                hf-bytelevel-regex            537.131 ms  (min 527.074, max 570.111)
+  tokenizer BPE encoding, 0.5 MB, 768 merges                             hf-bytelevel-regex            139.796 ms  (min 136.576, max 146.991)
+  tokenizer BPE encoding, 0.5 MB, 768 merges                             hf-bytelevel-regex              3.749 MB/s  (min 3.566, max 3.838)
+  tokenizer BPE encoding, 0.5 MB, 768 merges                             hf-bytelevel-regex        1255890.903 tokens/s  (min 1194420.002, max 1285506.320)
+== hf_0.5MiB: load after 0.94 0.55 0.23, 6 s
+== hf_1MiB: load before 0.94 0.55 0.23 gpu 0 %, 0 MiB, 210 MHz
+== hf_1MiB: ~/venvs/tinyllm/bin/python reference/bench_hf_tokenizer.py --runs 10 --warmup 3 --corpus <tmp>/corpus_1MiB.txt --skip-noregex
+  tokenizer BPE training, 256 merges (vocab 512), 1.0 MB                 hf-bytelevel-regex            479.793 ms  (min 436.719, max 517.252)
+  tokenizer BPE training, 512 merges (vocab 768), 1.0 MB                 hf-bytelevel-regex            649.333 ms  (min 591.677, max 662.869)
+  S6        BPE training, 768 merges (vocab 1024), 1.0 MB                hf-bytelevel-regex            753.426 ms  (min 715.925, max 793.114)
+  tokenizer BPE encoding, 1.0 MB, 768 merges                             hf-bytelevel-regex            328.837 ms  (min 315.346, max 348.641)
+  tokenizer BPE encoding, 1.0 MB, 768 merges                             hf-bytelevel-regex              3.188 MB/s  (min 3.007, max 3.325)
+  tokenizer BPE encoding, 1.0 MB, 768 merges                             hf-bytelevel-regex        1078237.638 tokens/s  (min 1016988.251, max 1124366.588)
+== hf_1MiB: load after 1.40 0.66 0.27, 11 s
+== hf_2MiB: load before 0.84 0.60 0.26 gpu 0 %, 0 MiB, 2355 MHz
+== hf_2MiB: ~/venvs/tinyllm/bin/python reference/bench_hf_tokenizer.py --runs 10 --warmup 3 --corpus <tmp>/corpus_2MiB.txt --skip-noregex
+  tokenizer BPE training, 256 merges (vocab 512), 2.1 MB                 hf-bytelevel-regex            736.956 ms  (min 646.555, max 763.109)
+  tokenizer BPE training, 512 merges (vocab 768), 2.1 MB                 hf-bytelevel-regex            926.018 ms  (min 848.899, max 963.265)
+  S6        BPE training, 768 merges (vocab 1024), 2.1 MB                hf-bytelevel-regex           1054.026 ms  (min 1051.179, max 1109.714)
+  tokenizer BPE encoding, 2.1 MB, 768 merges                             hf-bytelevel-regex            757.894 ms  (min 710.779, max 784.754)
+  tokenizer BPE encoding, 2.1 MB, 768 merges                             hf-bytelevel-regex              2.767 MB/s  (min 2.672, max 2.950)
+  tokenizer BPE encoding, 2.1 MB, 768 merges                             hf-bytelevel-regex         967393.814 tokens/s  (min 934283.037, max 1031519.100)
+== hf_2MiB: load after 1.02 0.66 0.29, 22 s
+== hf_full: load before 0.87 0.63 0.29 gpu 0 %, 0 MiB, 2355 MHz
+== hf_full: ~/venvs/tinyllm/bin/python reference/bench_hf_tokenizer.py --runs 10 --warmup 3 --corpus <tmp>/corpus_full.txt --skip-noregex
+  tokenizer BPE training, 256 merges (vocab 512), 3.9 MB                 hf-bytelevel-regex           1240.940 ms  (min 1118.727, max 1318.071)
+  tokenizer BPE training, 512 merges (vocab 768), 3.9 MB                 hf-bytelevel-regex           1342.911 ms  (min 1305.064, max 1374.189)
+  S6        BPE training, 768 merges (vocab 1024), 3.9 MB                hf-bytelevel-regex           1482.152 ms  (min 1471.389, max 1535.073)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                             hf-bytelevel-regex           1572.711 ms  (min 1464.329, max 1748.893)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                             hf-bytelevel-regex              2.506 MB/s  (min 2.253, max 2.691)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                             hf-bytelevel-regex         885435.604 tokens/s  (min 796237.273, max 950970.490)
+== hf_full: load after 1.44 0.83 0.37, 39 s

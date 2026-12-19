@@ -1,0 +1,88 @@
+scenario,case,mode,median,min,max,unit,runs,threads
+prefill,scale_512x6: prompt 32,gpu-naive,10.2632,10.2425,10.3159,ms to first token,10,1
+prefill,scale_512x6: prompt 32,gpu-naive-kernels,10.1140,10.1048,10.1161,ms (events),10,1
+prefill,scale_512x6: prompt 128,gpu-naive,31.0355,30.9449,31.8548,ms to first token,10,1
+prefill,scale_512x6: prompt 128,gpu-naive-kernels,30.7960,30.7628,30.8347,ms (events),10,1
+prefill,scale_512x6: prompt 512,gpu-naive,123.3006,123.2596,123.5552,ms to first token,10,1
+prefill,scale_512x6: prompt 512,gpu-naive-kernels,123.1159,123.0899,123.1749,ms (events),10,1
+prefill,scale_512x6: prompt 2048,gpu-naive,636.8282,636.7421,637.0006,ms to first token,10,1
+prefill,scale_512x6: prompt 2048,gpu-naive-kernels,636.5956,636.4713,636.6339,ms (events),10,1
+decode,"scale_512x6: batch 1, context 32",gpu-naive,3.3413,3.2686,3.6981,ms/token,10,1
+decode,"scale_512x6: batch 1, context 32",gpu-naive-kernels,3.1559,3.1242,3.5049,ms (events),10,1
+decode,"scale_512x6: batch 1, context 32",gpu-naive-upload,0.0128,0.0076,0.0298,ms,10,1
+decode,"scale_512x6: batch 1, context 32",gpu-naive-download,0.1097,0.0836,0.1319,ms,10,1
+decode,"scale_512x6: batch 1, context 128",gpu-naive,3.3129,3.2888,3.4182,ms/token,10,1
+decode,"scale_512x6: batch 1, context 128",gpu-naive-kernels,3.2046,3.2010,3.2635,ms (events),10,1
+decode,"scale_512x6: batch 1, context 128",gpu-naive-upload,0.0060,0.0042,0.0163,ms,10,1
+decode,"scale_512x6: batch 1, context 128",gpu-naive-download,0.0651,0.0432,0.1061,ms,10,1
+decode,"scale_512x6: batch 1, context 512",gpu-naive,3.9785,3.6445,4.6250,ms/token,10,1
+decode,"scale_512x6: batch 1, context 512",gpu-naive-kernels,3.7769,3.5113,4.4032,ms (events),10,1
+decode,"scale_512x6: batch 1, context 512",gpu-naive-upload,0.0087,0.0039,0.1077,ms,10,1
+decode,"scale_512x6: batch 1, context 512",gpu-naive-download,0.1089,0.0543,0.1708,ms,10,1
+decode,"scale_512x6: batch 1, context 2048",gpu-naive,4.8272,4.7585,5.1048,ms/token,10,1
+decode,"scale_512x6: batch 1, context 2048",gpu-naive-kernels,4.6474,4.6397,4.9499,ms (events),10,1
+decode,"scale_512x6: batch 1, context 2048",gpu-naive-upload,0.0073,0.0063,0.0295,ms,10,1
+decode,"scale_512x6: batch 1, context 2048",gpu-naive-download,0.0997,0.0766,0.1414,ms,10,1
+decode-nokv,"scale_512x6: batch 1, context 32",gpu-naive-nokv,9.5040,9.4117,9.6893,ms/token,10,1
+decode-nokv,"scale_512x6: batch 1, context 128",gpu-naive-nokv,31.0410,31.0143,31.1585,ms/token,10,1
+decode-nokv,"scale_512x6: batch 1, context 512",gpu-naive-nokv,123.3797,123.3236,123.5834,ms/token,10,1
+decode-nokv,"scale_512x6: batch 1, context 2048",gpu-naive-nokv,636.9438,636.7924,637.3247,ms/token,10,1
+prefill,scale_512x6: prompt 32,gpu-opt,2.4897,2.4380,2.6189,ms to first token,10,1
+prefill,scale_512x6: prompt 32,gpu-opt-kernels,2.3238,2.3214,2.4156,ms (events),10,1
+prefill,scale_512x6: prompt 128,gpu-opt,7.9335,7.8906,8.1060,ms to first token,10,1
+prefill,scale_512x6: prompt 128,gpu-opt-kernels,7.7256,7.7096,7.8346,ms (events),10,1
+prefill,scale_512x6: prompt 512,gpu-opt,33.2587,33.2015,33.3773,ms to first token,10,1
+prefill,scale_512x6: prompt 512,gpu-opt-kernels,33.0520,33.0097,33.1651,ms (events),10,1
+prefill,scale_512x6: prompt 2048,gpu-opt,184.0870,183.9503,184.9068,ms to first token,10,1
+prefill,scale_512x6: prompt 2048,gpu-opt-kernels,183.7829,183.7547,184.5279,ms (events),10,1
+decode,"scale_512x6: batch 1, context 32",gpu-opt,0.6970,0.6804,0.7938,ms/token,10,1
+decode,"scale_512x6: batch 1, context 32",gpu-opt-kernels,0.7028,0.6871,0.7997,ms (events),10,1
+decode,"scale_512x6: batch 1, context 32",gpu-opt-upload,0.0047,0.0046,0.0065,ms,10,1
+decode,"scale_512x6: batch 1, context 32",gpu-opt-download,0.0243,0.0198,0.0609,ms,10,1
+decode,"scale_512x6: batch 1, context 128",gpu-opt,0.8569,0.8410,0.9368,ms/token,10,1
+decode,"scale_512x6: batch 1, context 128",gpu-opt-kernels,0.8595,0.8581,0.9103,ms (events),10,1
+decode,"scale_512x6: batch 1, context 128",gpu-opt-upload,0.0050,0.0045,0.0078,ms,10,1
+decode,"scale_512x6: batch 1, context 128",gpu-opt-download,0.0299,0.0242,0.0742,ms,10,1
+decode,"scale_512x6: batch 1, context 512",gpu-opt,1.4837,1.4632,1.6171,ms/token,10,1
+decode,"scale_512x6: batch 1, context 512",gpu-opt-kernels,1.5513,1.5462,1.6456,ms (events),10,1
+decode,"scale_512x6: batch 1, context 512",gpu-opt-upload,0.0038,0.0033,0.0080,ms,10,1
+decode,"scale_512x6: batch 1, context 512",gpu-opt-download,0.0299,0.0222,0.0885,ms,10,1
+decode,"scale_512x6: batch 1, context 2048",gpu-opt,4.0276,4.0101,4.1341,ms/token,10,1
+decode,"scale_512x6: batch 1, context 2048",gpu-opt-kernels,4.3167,4.3121,4.4175,ms (events),10,1
+decode,"scale_512x6: batch 1, context 2048",gpu-opt-upload,0.0041,0.0035,0.0073,ms,10,1
+decode,"scale_512x6: batch 1, context 2048",gpu-opt-download,0.0364,0.0315,0.0584,ms,10,1
+decode-nokv,"scale_512x6: batch 1, context 32",gpu-opt-nokv,2.2267,2.2050,2.2642,ms/token,10,1
+decode-nokv,"scale_512x6: batch 1, context 128",gpu-opt-nokv,7.2256,7.1835,7.2721,ms/token,10,1
+decode-nokv,"scale_512x6: batch 1, context 512",gpu-opt-nokv,30.4499,30.4294,30.5936,ms/token,10,1
+decode-nokv,"scale_512x6: batch 1, context 2048",gpu-opt-nokv,168.8396,168.6332,169.8928,ms/token,10,1
+batch,"scale_512x6: batch 1, context 128",gpu-naive,3.0559,3.0382,3.0865,ms/step,10,1
+batch,"scale_512x6: batch 1, context 128",gpu-naive,327.2385,323.9903,329.1400,tokens/s,10,1
+batch,"scale_512x6: batch 1, context 128",gpu-naive-kv-memory,3.0000,3.0000,3.0000,MiB,1,1
+batch,"scale_512x6: batch 4, context 128",gpu-naive,2.3091,2.2668,2.3612,ms/step,10,1
+batch,"scale_512x6: batch 4, context 128",gpu-naive,1732.2571,1694.0854,1764.6091,tokens/s,10,1
+batch,"scale_512x6: batch 4, context 128",gpu-naive-kv-memory,12.0000,12.0000,12.0000,MiB,1,1
+batch,"scale_512x6: batch 16, context 128",gpu-naive,5.4436,5.3993,5.5033,ms/step,10,1
+batch,"scale_512x6: batch 16, context 128",gpu-naive,2939.2346,2907.3513,2963.3575,tokens/s,10,1
+batch,"scale_512x6: batch 16, context 128",gpu-naive-kv-memory,48.0000,48.0000,48.0000,MiB,1,1
+batch,"scale_512x6: batch 64, context 128",gpu-naive,16.6369,16.6065,16.6833,ms/step,10,1
+batch,"scale_512x6: batch 64, context 128",gpu-naive,3846.8784,3836.1793,3853.9210,tokens/s,10,1
+batch,"scale_512x6: batch 64, context 128",gpu-naive-kv-memory,192.0000,192.0000,192.0000,MiB,1,1
+batch,"scale_512x6: batch 1, context 128",gpu-opt,0.8700,0.8423,0.9905,ms/step,10,1
+batch,"scale_512x6: batch 1, context 128",gpu-opt,1149.3916,1009.5616,1187.2212,tokens/s,10,1
+batch,"scale_512x6: batch 1, context 128",gpu-opt-kv-memory,3.0000,3.0000,3.0000,MiB,1,1
+batch,"scale_512x6: batch 4, context 128",gpu-opt,0.8614,0.8539,0.9834,ms/step,10,1
+batch,"scale_512x6: batch 4, context 128",gpu-opt,4643.7274,4067.4712,4684.3564,tokens/s,10,1
+batch,"scale_512x6: batch 4, context 128",gpu-opt-kv-memory,12.0000,12.0000,12.0000,MiB,1,1
+batch,"scale_512x6: batch 16, context 128",gpu-opt,1.6942,1.6848,1.7548,ms/step,10,1
+batch,"scale_512x6: batch 16, context 128",gpu-opt,9444.1414,9117.7443,9496.9411,tokens/s,10,1
+batch,"scale_512x6: batch 16, context 128",gpu-opt-kv-memory,48.0000,48.0000,48.0000,MiB,1,1
+batch,"scale_512x6: batch 64, context 128",gpu-opt,5.1495,5.0961,5.2702,ms/step,10,1
+batch,"scale_512x6: batch 64, context 128",gpu-opt,12428.3235,12143.8461,12558.5370,tokens/s,10,1
+batch,"scale_512x6: batch 64, context 128",gpu-opt-kv-memory,192.0000,192.0000,192.0000,MiB,1,1
+pcie,scale_512x6: weights 78.200000 MiB host to device,gpu-copy,8.7083,8.5251,9.6312,ms,10,1
+pcie,scale_512x6: engine construction,gpu-engine,13.0804,12.2057,13.3267,ms,5,1
+pcie,scale_512x6: weights uploaded tensor by tensor,gpu-engine,11.8739,11.3314,12.2381,ms,5,1
+pcie,scale_512x6: logits batch 1 (4096 bytes) device to host,gpu-copy,0.0993,0.0220,0.1648,ms,10,1
+pcie,scale_512x6: logits batch 4 (16384 bytes) device to host,gpu-copy,0.1136,0.0571,0.1615,ms,10,1
+pcie,scale_512x6: logits batch 16 (65536 bytes) device to host,gpu-copy,0.0953,0.0548,0.2556,ms,10,1
+pcie,scale_512x6: logits batch 64 (262144 bytes) device to host,gpu-copy,0.0989,0.0865,0.1471,ms,10,1

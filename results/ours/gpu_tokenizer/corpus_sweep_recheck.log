@@ -1,0 +1,57 @@
+== recheck of corpus_sweep (same cuts, same commands): GPU optimized at 0.25, 0.5, 1 MiB and the whole corpus, then CPU-mt 6 threads at 0.25 and 0.5 MiB
+  corpus_0.25MiB.txt 261970 bytes
+  corpus_0.5MiB.txt 524117 bytes
+  corpus_1MiB.txt 1048489 bytes
+  corpus_full.txt 3940820 bytes
+== gpu 0.25MiB: load before 0.90 1.16 0.80 gpu 0 %, 0 MiB, 2355 MHz
+  tokenizer BPE training, 256 merges (vocab 512), 0.3 MB         gpu-opt     median      48.2605 ms  (min 41.1133, max 66.0375, 10 runs)
+  tokenizer BPE training, 256 merges (vocab 512), 0.3 MB         gpu-opt-kernel median      22.0205 ms  (min 18.9250, max 33.8427, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 0.3 MB         gpu-opt     median      82.8917 ms  (min 76.0013, max 93.3184, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 0.3 MB         gpu-opt-kernel median      39.9007 ms  (min 36.6242, max 45.0259, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 0.3 MB        gpu-opt     median     134.6814 ms  (min 115.0909, max 159.8836, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 0.3 MB        gpu-opt-kernel median      68.7316 ms  (min 59.1803, max 78.7709, 10 runs)
+  tokenizer BPE encoding, 0.3 MB, 768 merges                     gpu-opt     median      56.2112 ms  (min 45.5525, max 78.2969, 10 runs)
+  tokenizer BPE encoding, 0.3 MB, 768 merges                     gpu-opt-kernel median      25.6881 ms  (min 19.6453, max 36.5324, 10 runs)
+== load after 0.91 1.15 0.80
+== gpu 0.5MiB: load before 0.91 1.15 0.80 gpu 15 %, 0 MiB, 2355 MHz
+  tokenizer BPE training, 256 merges (vocab 512), 0.5 MB         gpu-opt     median      57.1478 ms  (min 41.1670, max 68.4070, 10 runs)
+  tokenizer BPE training, 256 merges (vocab 512), 0.5 MB         gpu-opt-kernel median      29.8211 ms  (min 22.1238, max 36.4845, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 0.5 MB         gpu-opt     median      89.7316 ms  (min 82.8404, max 110.2470, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 0.5 MB         gpu-opt-kernel median      44.7285 ms  (min 41.8993, max 54.5693, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 0.5 MB        gpu-opt     median     155.1161 ms  (min 130.9335, max 176.0467, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 0.5 MB        gpu-opt-kernel median      78.9228 ms  (min 68.9569, max 88.9845, 10 runs)
+  tokenizer BPE encoding, 0.5 MB, 768 merges                     gpu-opt     median      54.0586 ms  (min 49.2625, max 62.4021, 10 runs)
+  tokenizer BPE encoding, 0.5 MB, 768 merges                     gpu-opt-kernel median      24.5016 ms  (min 22.1724, max 27.3497, 10 runs)
+== load after 0.91 1.15 0.80
+== gpu 1MiB: load before 0.91 1.15 0.80 gpu 19 %, 0 MiB, 2355 MHz
+  tokenizer BPE training, 256 merges (vocab 512), 1.0 MB         gpu-opt     median      61.1503 ms  (min 45.9278, max 65.3874, 10 runs)
+  tokenizer BPE training, 256 merges (vocab 512), 1.0 MB         gpu-opt-kernel median      32.5221 ms  (min 27.0557, max 33.8390, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 1.0 MB         gpu-opt     median      97.0999 ms  (min 92.0833, max 118.7801, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 1.0 MB         gpu-opt-kernel median      55.3305 ms  (min 53.1289, max 64.2803, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 1.0 MB        gpu-opt     median     164.5909 ms  (min 150.8380, max 189.3431, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 1.0 MB        gpu-opt-kernel median      89.4210 ms  (min 85.3826, max 102.0323, 10 runs)
+  tokenizer BPE encoding, 1.0 MB, 768 merges                     gpu-opt     median      73.3557 ms  (min 60.9260, max 85.0077, 10 runs)
+  tokenizer BPE encoding, 1.0 MB, 768 merges                     gpu-opt-kernel median      34.0447 ms  (min 28.7002, max 40.4204, 10 runs)
+== load after 0.92 1.15 0.80
+== gpu full: load before 0.92 1.15 0.80 gpu 28 %, 0 MiB, 2355 MHz
+  tokenizer BPE training, 256 merges (vocab 512), 3.9 MB         gpu-opt     median      79.9685 ms  (min 72.6935, max 128.8593, 10 runs)
+  tokenizer BPE training, 256 merges (vocab 512), 3.9 MB         gpu-opt-kernel median      54.8752 ms  (min 52.0448, max 57.6902, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 3.9 MB         gpu-opt     median     150.1060 ms  (min 138.5249, max 167.5338, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 3.9 MB         gpu-opt-kernel median     106.7536 ms  (min 103.5993, max 115.9890, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 3.9 MB        gpu-opt     median     211.0597 ms  (min 205.8636, max 218.1485, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 3.9 MB        gpu-opt-kernel median     152.8640 ms  (min 151.3326, max 157.4252, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     gpu-opt     median      93.9101 ms  (min 84.5970, max 112.0118, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     gpu-opt-kernel median      56.5607 ms  (min 52.7317, max 62.1296, 10 runs)
+== load after 0.93 1.14 0.80
+== cpu 0.25MiB: load before 0.93 1.14 0.80 gpu 19 %, 0 MiB, 2595 MHz
+  tokenizer BPE training, 256 merges (vocab 512), 0.3 MB         cpu-mt-6    median      93.0890 ms  (min 92.2116, max 97.9654, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 0.3 MB         cpu-mt-6    median     285.2724 ms  (min 280.8761, max 292.1034, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 0.3 MB        cpu-mt-6    median     502.7391 ms  (min 480.2206, max 547.6238, 10 runs)
+  tokenizer BPE encoding, 0.3 MB, 768 merges                     cpu-mt-6    median      44.1338 ms  (min 42.8960, max 46.2820, 10 runs)
+== load after 1.31 1.22 0.83
+== cpu 0.5MiB: load before 0.94 1.14 0.81 gpu 0 %, 0 MiB, 2355 MHz
+  tokenizer BPE training, 256 merges (vocab 512), 0.5 MB         cpu-mt-6    median     145.5982 ms  (min 130.9522, max 194.3512, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 0.5 MB         cpu-mt-6    median     347.3467 ms  (min 344.1290, max 356.0055, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 0.5 MB        cpu-mt-6    median     638.9956 ms  (min 620.3012, max 657.7953, 10 runs)
+  tokenizer BPE encoding, 0.5 MB, 768 merges                     cpu-mt-6    median      86.9023 ms  (min 85.5387, max 89.7799, 10 runs)
+== load after 0.95 1.13 0.82

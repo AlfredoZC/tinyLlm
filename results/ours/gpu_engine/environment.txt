@@ -7,3 +7,14 @@ build type: Release, USE_CUDA=ON
 commit: 9dbdc55 (with uncommitted changes)
 runs: 10 after 3 warm-up (the server benchmark and the --runs of a group may differ: see the runs column)
 preliminary: 0  smoke: 0
+
+# second session (2026-12-19): scale_512x6, scale_512x12, scale_768x6, scale_768x12, scale_1024x6 (build-cpumt-cuda)
+date: 2026-12-19T02:44:55-04:00
+gpu: NVIDIA GeForce RTX 4050 Laptop GPU, 576.80
+cpu: 13th Gen Intel(R) Core(TM) i7-13620H
+os: Linux 6.6.87.2-microsoft-standard-WSL2
+nvcc: Build cuda_12.9.r12.9/compiler.36037853_0
+build type: Release, USE_CUDA=ON
+commit: eec17bf (with uncommitted changes)
+runs: 10 after 3 warm-up
+preliminary: 0  smoke: 0

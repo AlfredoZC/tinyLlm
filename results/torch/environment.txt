@@ -5,3 +5,14 @@ torch: 2.11.0+cu128 | cuda runtime: 12.8
 cpu: 13th Gen Intel(R) Core(TM) i7-13620H
 logical cpus: 16
 os: WSL2 6.6.87.2-microsoft-standard-WSL2
+
+# second session (2026-12-19): scale_<cfg>_cuda.csv, scale_1024x12_cuda_control, scale_768x6_cuda_splitcheck
+date: 2026-12-19T02:44:55-04:00
+gpu: NVIDIA GeForce RTX 4050 Laptop GPU, 576.80, 6141 MiB
+cuda (driver max): 12.9
+torch: 2.11.0+cu128 | cuda runtime: 12.8
+cpu: 13th Gen Intel(R) Core(TM) i7-13620H
+logical cpus: 16
+os: WSL2 6.6.87.2-microsoft-standard-WSL2
+environment: PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True TORCHINDUCTOR_COMPILE_THREADS=1 (decisiones.md P78, P79)
+runs: 10 after 3 warm-up

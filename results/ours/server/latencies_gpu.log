@@ -1,0 +1,17 @@
+== latencies_gpu: load before 0.74 1.08 0.81 gpu 0 %, 0 MiB, 210 MHz
+== latencies_gpu: bench_server --runs 10 --warmup 3 --device gpu --only concurrency --preliminary 0 --latencies results/ours/server/latencies_gpu.csv
+
+concurrency (max batch 16, 32 tokens per request)
+  srv-conc clients=1 throughput                                 gpu         median    1768.0993 tokens/s  (min 1560.0377, max 2070.5575, 10 runs)
+  srv-conc clients=1 latency p50                                gpu         median      16.9049 ms  (min 15.3653, max 21.1208, 10 runs)
+  srv-conc clients=1 latency p95                                gpu         median      22.9169 ms  (min 15.8422, max 26.9549, 10 runs)
+  srv-conc clients=1 mean batch                                 gpu         median       1.0000 requests  (min 1.0000, max 1.0000, 10 runs)
+  srv-conc clients=4 throughput                                 gpu         median    5717.0707 tokens/s  (min 4433.4202, max 7023.2655, 10 runs)
+  srv-conc clients=4 latency p50                                gpu         median      22.2283 ms  (min 18.0051, max 28.5109, 10 runs)
+  srv-conc clients=4 latency p95                                gpu         median      24.8990 ms  (min 18.3591, max 31.6472, 10 runs)
+  srv-conc clients=4 mean batch                                 gpu         median       3.9058 requests  (min 3.8750, max 4.0000, 10 runs)
+  srv-conc clients=16 throughput                                gpu         median   13149.5507 tokens/s  (min 11780.6940, max 14962.1861, 10 runs)
+  srv-conc clients=16 latency p50                               gpu         median      38.4076 ms  (min 33.5983, max 43.0059, 10 runs)
+  srv-conc clients=16 latency p95                               gpu         median      40.5279 ms  (min 36.6671, max 48.4489, 10 runs)
+  srv-conc clients=16 mean batch                                gpu         median      15.5000 requests  (min 15.5000, max 15.5000, 10 runs)
+== latencies_gpu: load after 0.74 1.08 0.81

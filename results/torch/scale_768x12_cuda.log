@@ -1,0 +1,92 @@
+== scale_768x12_cuda: S2 batch 1, S2 batch 16 and S3 in three processes (the run of all of them in one process ran out of GPU memory, P78)
+== 768x12_s2b1: load before 0.08 0.02 0.01 gpu 0 %, 0 MiB, 2355 MHz
+== 768x12_s2b1: ~/venvs/tinyllm/bin/python <scratch>/s2_driver.py --scale export/scale_768x12/model.pt --device cuda --runs 10 --warmup 3 (every median: 10 runs after 3 warm-up); PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True TORCHINDUCTOR_COMPILE_THREADS=1
+~/venvs/tinyllm/lib/python3.12/site-packages/torch/_inductor/compile_fx.py:322: UserWarning: TensorFloat32 tensor cores for float32 matrix multiplication available but not enabled. Consider setting `torch.set_float32_matmul_precision('high')` for better performance.
+  warnings.warn(
+W1219 01:52:06.783000 413 torch/_inductor/utils.py:1731] [0/0] Not enough SMs to use max_autotune_gemm mode
+W1219 01:52:12.867000 413 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (24 instances)
+device cuda, threads 8, torch 2.11.0+cu128, NVIDIA GeForce RTX 4050 Laptop GPU; S2 batch 1 only (own process)
+  S2  batch 1, context 2048                      eager     median     6.6080 ms/token  (min 6.5501, max 6.6648)
+  S2  batch 1, context 2048                      compiled  median     6.4650 ms/token  (min 6.2645, max 6.7964)
+wrote 2 rows
+== 768x12_s2b1: load after 0.39 0.10 0.03, 25 s
+== 768x12_s2b16: load before 0.39 0.10 0.03 gpu 0 %, 0 MiB, 2595 MHz
+== 768x12_s2b16: ~/venvs/tinyllm/bin/python <scratch>/s2_driver.py --scale export/scale_768x12/model.pt --device cuda --runs 10 --warmup 3 (every median: 10 runs after 3 warm-up); PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True TORCHINDUCTOR_COMPILE_THREADS=1
+device cuda, threads 8, torch 2.11.0+cu128, NVIDIA GeForce RTX 4050 Laptop GPU; S2 batch 16 only (own process)
+Traceback (most recent call last):
+  File "<scratch>/s2_driver.py", line 19, in <module>
+    bt.decode_scenario("S2", scale, batch, scale.cfg.context, args, res)
+  File "<repo>/reference/bench_torch.py", line 102, in decode_scenario
+    model.prefill(prompt, cache)
+  File "~/venvs/tinyllm/lib/python3.12/site-packages/torch/utils/_contextlib.py", line 124, in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/reference/model.py", line 172, in prefill
+    x = x + block.mlp(block.ln3(x))
+            ^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/reference/model.py", line 107, in mlp
+    return self.fc2(F.gelu(self.fc1(x)))
+                    ^^^^^^^^^^^^^^^^^^^
+torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 384.00 MiB. GPU 0 has a total capacity of 6.00 GiB of which 1.18 GiB is free. Including non-PyTorch memory, this process has 17179869184.00 GiB memory in use. Of the allocated memory 3.71 GiB is allocated by PyTorch, and 43.65 MiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-with-pytorch-cuda-alloc-conf)
+== 768x12_s2b16: load after 0.44 0.11 0.04, 6 s
+== 768x12_s3: load before 0.44 0.11 0.04 gpu 0 %, 0 MiB, 2595 MHz
+== 768x12_s3: ~/venvs/tinyllm/bin/python reference/bench_torch.py --scale export/scale_768x12/model.pt --device cuda --only S3 --runs 10 --warmup 3 (every median: 10 runs after 3 warm-up); PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True TORCHINDUCTOR_COMPILE_THREADS=1
+~/venvs/tinyllm/lib/python3.12/site-packages/torch/_inductor/compile_fx.py:322: UserWarning: TensorFloat32 tensor cores for float32 matrix multiplication available but not enabled. Consider setting `torch.set_float32_matmul_precision('high')` for better performance.
+  warnings.warn(
+W1219 01:52:32.219000 558 torch/_inductor/utils.py:1731] [0/0] Not enough SMs to use max_autotune_gemm mode
+W1219 01:52:43.416000 558 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (36 instances). Found from : 
+W1219 01:52:43.416000 558 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]    File "<repo>/reference/bench_torch.py", line 124, in <lambda>
+W1219 01:52:43.416000 558 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     for mode, fn in variants(lambda: model.prefill(prompt, cache), args):
+W1219 01:52:43.416000 558 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]   File "~/venvs/tinyllm/lib/python3.12/site-packages/torch/utils/_contextlib.py", line 124, in decorate_context
+W1219 01:52:43.416000 558 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     return func(*args, **kwargs)
+W1219 01:52:43.416000 558 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]   File "<repo>/reference/model.py", line 167, in prefill
+W1219 01:52:43.416000 558 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     cache["conv"][layer].copy_(history)
+W1219 01:52:43.416000 558 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] 
+W1219 01:53:09.086000 558 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (36 instances). Found from : 
+W1219 01:53:09.086000 558 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]    File "<repo>/reference/bench_torch.py", line 124, in <lambda>
+W1219 01:53:09.086000 558 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     for mode, fn in variants(lambda: model.prefill(prompt, cache), args):
+W1219 01:53:09.086000 558 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]   File "~/venvs/tinyllm/lib/python3.12/site-packages/torch/utils/_contextlib.py", line 124, in decorate_context
+W1219 01:53:09.086000 558 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     return func(*args, **kwargs)
+W1219 01:53:09.086000 558 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]   File "<repo>/reference/model.py", line 167, in prefill
+W1219 01:53:09.086000 558 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     cache["conv"][layer].copy_(history)
+W1219 01:53:09.086000 558 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] 
+W1219 01:53:11.166000 558 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (36 instances). Found from : 
+W1219 01:53:11.166000 558 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]    File "<repo>/reference/bench_torch.py", line 124, in <lambda>
+W1219 01:53:11.166000 558 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     for mode, fn in variants(lambda: model.prefill(prompt, cache), args):
+W1219 01:53:11.166000 558 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]   File "~/venvs/tinyllm/lib/python3.12/site-packages/torch/utils/_contextlib.py", line 124, in decorate_context
+W1219 01:53:11.166000 558 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     return func(*args, **kwargs)
+W1219 01:53:11.166000 558 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]   File "<repo>/reference/model.py", line 167, in prefill
+W1219 01:53:11.166000 558 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     cache["conv"][layer].copy_(history)
+W1219 01:53:11.166000 558 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] 
+W1219 01:53:28.450000 558 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (36 instances). Found from : 
+W1219 01:53:28.450000 558 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]    File "<repo>/reference/bench_torch.py", line 124, in <lambda>
+W1219 01:53:28.450000 558 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     for mode, fn in variants(lambda: model.prefill(prompt, cache), args):
+W1219 01:53:28.450000 558 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]   File "~/venvs/tinyllm/lib/python3.12/site-packages/torch/utils/_contextlib.py", line 124, in decorate_context
+W1219 01:53:28.450000 558 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     return func(*args, **kwargs)
+W1219 01:53:28.450000 558 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]   File "<repo>/reference/model.py", line 167, in prefill
+W1219 01:53:28.450000 558 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     cache["conv"][layer].copy_(history)
+W1219 01:53:28.450000 558 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] 
+device cuda, threads 8, torch 2.11.0+cu128, NVIDIA GeForce RTX 4050 Laptop GPU
+  S3  prompt 32                                  eager     median     5.5595 ms to first token  (min 5.4315, max 6.5110)
+  S3  prompt 32                                  compiled  median     6.8754 ms to first token  (min 6.6295, max 7.7213)
+  S3  prompt 128                                 eager     median     5.8734 ms to first token  (min 5.6292, max 10.4689)
+  S3  prompt 128                                 compiled  median     6.9265 ms to first token  (min 6.1360, max 11.8392)
+  S3  prompt 512                                 eager     median    20.3214 ms to first token  (min 20.1843, max 20.7611)
+  S3  prompt 512                                 compiled  median    19.7153 ms to first token  (min 19.4538, max 20.1985)
+  S3  prompt 2048                                eager     median   115.6426 ms to first token  (min 114.3663, max 117.3661)
+  S3  prompt 2048                                compiled  median   104.1438 ms to first token  (min 102.0047, max 104.6674)
+wrote /tmp/s2b/768x12_s3.csv
+== 768x12_s3: load after 0.97 0.35 0.13, 72 s
+== the batch-16 case again, cache filled with random values instead of the prefill (the prefill of 16 x 2047 tokens ran out of GPU memory, P78)
+== 768x12_s2b16fill: load before 0.15 0.03 0.01 gpu 0 %, 0 MiB, 210 MHz
+== 768x12_s2b16fill: ~/venvs/tinyllm/bin/python <scratch>/s2_fill_driver.py --scale export/scale_768x12/model.pt --device cuda --runs 10 --warmup 3 (every median: 10 runs after 3 warm-up); PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True TORCHINDUCTOR_COMPILE_THREADS=1
+~/venvs/tinyllm/lib/python3.12/site-packages/torch/_inductor/compile_fx.py:322: UserWarning: TensorFloat32 tensor cores for float32 matrix multiplication available but not enabled. Consider setting `torch.set_float32_matmul_precision('high')` for better performance.
+  warnings.warn(
+W1219 01:58:22.816000 434 torch/_inductor/utils.py:1731] [0/0] Not enough SMs to use max_autotune_gemm mode
+W1219 01:58:28.858000 434 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (24 instances)
+device cuda, threads 8, torch 2.11.0+cu128, NVIDIA GeForce RTX 4050 Laptop GPU; S2 batch 16 only (own process), cache filled with random values instead of a prefill
+  S2  batch 16, context 2048                     eager     median    28.3894 ms/token  (min 28.3383, max 28.6668)
+  S2  batch 16, context 2048                     compiled  median    28.5549 ms/token  (min 28.4436, max 28.7705)
+peak GPU memory allocated 2.61 GiB
+wrote 2 rows
+== 768x12_s2b16fill: load after 0.44 0.11 0.04, 24 s

@@ -1,0 +1,662 @@
+== ./run_all_tests.sh --tsan, started 2026-12-19T02:25:41-04:00, load 0.91 1.25 0.94
+== (build/ and build-tsan/ were compiled just before with -j 4, so the build steps below find little or nothing to do)
+=== build: configure (-DUSE_CUDA=OFF) ===
+-- Configuring done (0.6s)
+-- Generating done (3.9s)
+-- Build files have been written to: <repo>/build
+=== build: build ===
+[ 23%] Built target tinyllm_engine
+[ 27%] Built target test_cpu_ops
+[ 29%] Built target test_build_smoke
+[ 32%] Built target bench_pair_counting
+[ 35%] Built target test_bench_common
+[ 41%] Built target test_cpu_ops_mt
+[ 41%] Built target generate
+[ 45%] Built target test_bpe_tokenizer_mt
+[ 50%] Built target bench_sampling
+[ 57%] Built target test_bpe_tokenizer
+[ 58%] Built target bench_tokenizer
+[ 60%] Built target server_demo
+[ 60%] Built target bench_engine
+[ 64%] Built target test_cpu_engine
+[ 67%] Built target bench_server
+[ 67%] Built target train_tokenizer
+[ 70%] Built target bench_gpu_engine
+[ 73%] Built target test_cuda_compat_smoke
+[ 76%] Built target test_sampling
+[ 79%] Built target test_gpu_bpe
+[ 83%] Built target test_gpu_sampling
+[ 85%] Built target test_gpu_ops
+[ 88%] Built target test_thread_pool
+[ 91%] Built target test_weights
+[ 95%] Built target test_gpu_engine
+[ 98%] Built target test_server_gpu
+[100%] Built target test_server
+=== build: test ===
+Internal ctest changing into directory: <repo>/build
+Test project <repo>/build
+      Start  3: test_bpe_tokenizer_mt
+      Start  5: test_cpu_engine
+      Start 18: apps_error_paths
+      Start  7: test_cpu_ops_mt
+      Start 13: test_sampling
+      Start 14: test_server
+      Start  2: test_bpe_tokenizer
+      Start  1: test_bench_common
+      Start  6: test_cpu_ops
+      Start 16: test_thread_pool
+      Start 17: test_weights
+      Start  4: test_build_smoke
+ 1/12 Test  #2: test_bpe_tokenizer ...............   Passed    0.04 sec
+ 2/12 Test  #1: test_bench_common ................   Passed    0.05 sec
+ 3/12 Test  #6: test_cpu_ops .....................   Passed    0.04 sec
+ 4/12 Test #17: test_weights .....................   Passed    0.04 sec
+ 5/12 Test  #4: test_build_smoke .................   Passed    0.04 sec
+ 6/12 Test #16: test_thread_pool .................   Passed    0.07 sec
+ 7/12 Test #13: test_sampling ....................   Passed    0.12 sec
+ 8/12 Test #14: test_server ......................   Passed    0.18 sec
+ 9/12 Test  #7: test_cpu_ops_mt ..................   Passed    0.23 sec
+10/12 Test #18: apps_error_paths .................   Passed    1.55 sec
+11/12 Test  #3: test_bpe_tokenizer_mt ............   Passed   14.21 sec
+12/12 Test  #5: test_cpu_engine ..................   Passed   20.62 sec
+
+100% tests passed, 0 tests failed out of 12
+
+Total Test time (real) =  20.69 sec
+=== build tests without the GPU label: 0 test(s) skipped, 23 s ===
+Internal ctest changing into directory: <repo>/build
+Test project <repo>/build
+    Start  8: test_cuda_compat_smoke
+1/6 Test  #8: test_cuda_compat_smoke ...........   Passed    0.34 sec
+    Start  9: test_gpu_bpe
+2/6 Test  #9: test_gpu_bpe .....................   Passed   13.98 sec
+    Start 10: test_gpu_engine
+3/6 Test #10: test_gpu_engine ..................   Passed  168.69 sec
+    Start 11: test_gpu_ops
+4/6 Test #11: test_gpu_ops .....................   Passed   38.48 sec
+    Start 12: test_gpu_sampling
+5/6 Test #12: test_gpu_sampling ................   Passed   70.66 sec
+    Start 15: test_server_gpu
+6/6 Test #15: test_server_gpu ..................   Passed    0.01 sec
+
+100% tests passed, 0 tests failed out of 6
+
+Label Time Summary:
+gpu    = 292.17 sec*proc (6 tests)
+
+Total Test time (real) = 292.27 sec
+=== build GPU tests: 0 test(s) skipped, 310 s ===
+=== build-tsan: configure (-DUSE_CUDA=OFF -DENABLE_TSAN=ON) ===
+-- Configuring done (0.5s)
+-- Generating done (3.6s)
+-- Build files have been written to: <repo>/build-tsan
+=== build-tsan: build ===
+[ 23%] Built target tinyllm_engine
+[ 26%] Linking CXX executable test_build_smoke
+[ 26%] Linking CXX executable test_cpu_ops
+[ 27%] Building CXX object CMakeFiles/bench_pair_counting.dir/bench/bench_pair_counting.cpp.o
+[ 29%] Linking CXX executable test_bench_common
+[ 32%] Building CXX object CMakeFiles/test_cpu_ops_mt.dir/tests/test_cpu_ops_mt.cpp.o
+[ 33%] Built target generate
+[ 36%] Building CXX object CMakeFiles/bench_sampling.dir/bench/bench_sampling.cpp.o
+[ 36%] Building CXX object CMakeFiles/test_bpe_tokenizer_mt.dir/tests/test_bpe_tokenizer_mt.cpp.o
+[ 39%] Building CXX object CMakeFiles/bench_tokenizer.dir/bench/bench_tokenizer.cpp.o
+[ 39%] Building CXX object CMakeFiles/test_bpe_tokenizer.dir/tests/test_bpe_tokenizer.cpp.o
+[ 45%] Building CXX object CMakeFiles/bench_engine.dir/bench/bench_engine.cpp.o
+[ 45%] Built target server_demo
+[ 45%] Building CXX object CMakeFiles/test_cpu_engine.dir/tests/test_cpu_engine.cpp.o
+[ 47%] Building CXX object CMakeFiles/bench_gpu_engine.dir/bench/bench_gpu_engine.cpp.o
+[ 50%] Building CXX object CMakeFiles/train_tokenizer.dir/apps/train_tokenizer.cpp.o
+[ 50%] Building CXX object CMakeFiles/bench_server.dir/bench/bench_server.cpp.o
+[ 51%] Linking CXX executable test_cuda_compat_smoke
+[ 52%] Built target test_build_smoke
+[ 54%] Building CXX object CMakeFiles/test_gpu_bpe.dir/tests/test_gpu_bpe.cu.o
+[ 55%] Built target test_cpu_ops
+[ 57%] Built target test_bench_common
+[ 58%] Building CXX object CMakeFiles/test_gpu_engine.dir/tests/test_gpu_engine.cu.o
+[ 60%] Linking CXX executable test_gpu_ops
+[ 61%] Built target test_cuda_compat_smoke
+[ 63%] Linking CXX executable test_gpu_sampling
+[ 64%] Linking CXX executable test_sampling
+[ 66%] Linking CXX executable test_cpu_ops_mt
+[ 67%] Linking CXX executable train_tokenizer
+[ 69%] Linking CXX executable bench_tokenizer
+[ 70%] Built target test_gpu_ops
+[ 72%] Linking CXX executable bench_engine
+[ 73%] Built target test_sampling
+[ 76%] Linking CXX executable test_bpe_tokenizer_mt
+[ 76%] Built target test_gpu_sampling
+[ 77%] Building CXX object CMakeFiles/test_server.dir/tests/test_server.cpp.o
+[ 79%] Linking CXX executable bench_server
+[ 80%] Linking CXX executable test_bpe_tokenizer
+[ 82%] Linking CXX executable bench_sampling
+[ 83%] Linking CXX executable test_gpu_bpe
+[ 83%] Built target test_cpu_ops_mt
+[ 85%] Building CXX object CMakeFiles/test_server_gpu.dir/tests/test_server_gpu.cpp.o
+[ 86%] Linking CXX executable test_cpu_engine
+[ 88%] Linking CXX executable bench_pair_counting
+[ 89%] Building CXX object CMakeFiles/test_thread_pool.dir/tests/test_thread_pool.cpp.o
+[ 91%] Linking CXX executable test_gpu_engine
+[ 92%] Linking CXX executable test_weights
+[ 92%] Built target train_tokenizer
+[ 94%] Linking CXX executable bench_gpu_engine
+[ 94%] Built target bench_tokenizer
+[ 94%] Built target test_bpe_tokenizer_mt
+[ 94%] Built target test_bpe_tokenizer
+[ 94%] Built target bench_sampling
+[ 95%] Built target test_weights
+[ 95%] Built target test_cpu_engine
+[ 95%] Built target bench_pair_counting
+[ 97%] Linking CXX executable test_server_gpu
+[ 97%] Built target test_gpu_bpe
+[ 97%] Built target bench_engine
+[ 97%] Built target test_gpu_engine
+[ 97%] Built target bench_server
+[ 98%] Linking CXX executable test_thread_pool
+[ 98%] Built target test_server_gpu
+[100%] Linking CXX executable test_server
+[100%] Built target bench_gpu_engine
+[100%] Built target test_thread_pool
+[100%] Built target test_server
+=== build-tsan: test (each test binary under TSan, ASLR off when possible) ===
+--- build-tsan/test_bench_common
+[ RUN  ] median_of_an_odd_count_is_the_middle_value
+[  OK  ] median_of_an_odd_count_is_the_middle_value (0.00 s)
+[ RUN  ] median_of_an_even_count_is_the_mean_of_the_two_middle_values
+[  OK  ] median_of_an_even_count_is_the_mean_of_the_two_middle_values (0.00 s)
+[ RUN  ] median_ignores_one_huge_outlier_unlike_the_mean
+[  OK  ] median_ignores_one_huge_outlier_unlike_the_mean (0.00 s)
+[ RUN  ] median_of_nothing_is_rejected
+[  OK  ] median_of_nothing_is_rejected (0.00 s)
+[ RUN  ] summarize_reports_median_min_max_and_the_run_count
+[  OK  ] summarize_reports_median_min_max_and_the_run_count (0.00 s)
+[ RUN  ] measure_runs_warmup_plus_runs_and_keeps_only_the_timed_runs
+[  OK  ] measure_runs_warmup_plus_runs_and_keeps_only_the_timed_runs (0.00 s)
+[ RUN  ] measure_runs_the_setup_before_every_run_but_does_not_time_it
+[  OK  ] measure_runs_the_setup_before_every_run_but_does_not_time_it (0.00 s)
+[ RUN  ] measure_requires_at_least_one_run
+[  OK  ] measure_requires_at_least_one_run (0.00 s)
+[ RUN  ] case_runs_are_parsed_from_key_equals_count_pairs
+[  OK  ] case_runs_are_parsed_from_key_equals_count_pairs (0.00 s)
+[ RUN  ] case_runs_reject_a_malformed_item
+[  OK  ] case_runs_reject_a_malformed_item (0.00 s)
+[ RUN  ] cpu_mode_names_the_implementation_by_its_thread_count
+[  OK  ] cpu_mode_names_the_implementation_by_its_thread_count (0.00 s)
+[ RUN  ] csv_rows_end_with_the_thread_count_and_the_header_names_the_column
+  S1   batch 1, context 32                                  cpu-mt-8    median       2.0000 ms/token  (min 1.5000, max 3.0000, 7 runs)
+  S1   batch 1, context 32                                  cpu-seq     median       2.0000 ms/token  (min 1.5000, max 3.0000, 7 runs)
+[  OK  ] csv_rows_end_with_the_thread_count_and_the_header_names_the_column (0.00 s)
+12 tests, 0 failed
+--- build-tsan/test_bpe_tokenizer
+[ RUN  ] count_pairs_counts_every_position_including_overlapping
+[  OK  ] count_pairs_counts_every_position_including_overlapping (0.00 s)
+[ RUN  ] count_pairs_adds_to_the_table_like_a_histogram
+[  OK  ] count_pairs_adds_to_the_table_like_a_histogram (0.00 s)
+[ RUN  ] find_best_pair_breaks_ties_with_the_smallest_pair
+[  OK  ] find_best_pair_breaks_ties_with_the_smallest_pair (0.00 s)
+[ RUN  ] find_best_pair_prefers_a_higher_count_over_a_smaller_pair
+[  OK  ] find_best_pair_prefers_a_higher_count_over_a_smaller_pair (0.00 s)
+[ RUN  ] find_best_pair_of_an_empty_table_has_count_zero
+[  OK  ] find_best_pair_of_an_empty_table_has_count_zero (0.00 s)
+[ RUN  ] pair_beats_is_the_same_whatever_the_order_of_the_arguments
+[  OK  ] pair_beats_is_the_same_whatever_the_order_of_the_arguments (0.00 s)
+[ RUN  ] merge_pair_is_non_overlapping_left_to_right
+[  OK  ] merge_pair_is_non_overlapping_left_to_right (0.00 s)
+[ RUN  ] merge_pair_leaves_a_sequence_without_the_pair_untouched
+[  OK  ] merge_pair_leaves_a_sequence_without_the_pair_untouched (0.00 s)
+[ RUN  ] train_toy_corpus_casa_casas
+[  OK  ] train_toy_corpus_casa_casas (0.00 s)
+[ RUN  ] train_stops_when_the_best_pair_appears_only_once
+[  OK  ] train_stops_when_the_best_pair_appears_only_once (0.00 s)
+[ RUN  ] train_respects_the_requested_number_of_merges
+[  OK  ] train_respects_the_requested_number_of_merges (0.00 s)
+[ RUN  ] train_with_zero_merges_keeps_the_raw_bytes
+[  OK  ] train_with_zero_merges_keeps_the_raw_bytes (0.00 s)
+[ RUN  ] train_tie_break_picks_the_smallest_pair_whatever_the_text_order
+[  OK  ] train_tie_break_picks_the_smallest_pair_whatever_the_text_order (0.00 s)
+[ RUN  ] train_overlap_cases
+[  OK  ] train_overlap_cases (0.00 s)
+[ RUN  ] encode_of_the_training_text_reproduces_the_training_sequence
+[  OK  ] encode_of_the_training_text_reproduces_the_training_sequence (0.02 s)
+[ RUN  ] encode_a_new_prompt_with_the_toy_merges
+[  OK  ] encode_a_new_prompt_with_the_toy_merges (0.00 s)
+[ RUN  ] encode_decode_round_trip_with_utf8_text
+[  OK  ] encode_decode_round_trip_with_utf8_text (0.03 s)
+[ RUN  ] encode_decode_round_trip_with_bytes_unseen_in_training
+[  OK  ] encode_decode_round_trip_with_bytes_unseen_in_training (0.01 s)
+[ RUN  ] decode_joins_bytes_before_interpreting_utf8
+[  OK  ] decode_joins_bytes_before_interpreting_utf8 (0.00 s)
+[ RUN  ] decode_rejects_a_token_outside_the_vocabulary
+[  OK  ] decode_rejects_a_token_outside_the_vocabulary (0.00 s)
+[ RUN  ] token_bytes_expand_each_merge_into_its_two_halves
+[  OK  ] token_bytes_expand_each_merge_into_its_two_halves (0.00 s)
+[ RUN  ] save_and_load_merges_round_trip
+[  OK  ] save_and_load_merges_round_trip (0.00 s)
+[ RUN  ] load_merges_rejects_a_token_that_does_not_exist_yet
+[  OK  ] load_merges_rejects_a_token_that_does_not_exist_yet (0.00 s)
+[ RUN  ] load_merges_rejects_a_missing_file
+[  OK  ] load_merges_rejects_a_missing_file (0.00 s)
+[ RUN  ] escape_bytes_shows_every_byte_printably
+[  OK  ] escape_bytes_shows_every_byte_printably (0.00 s)
+[ RUN  ] write_vocab_lists_one_line_per_token
+[  OK  ] write_vocab_lists_one_line_per_token (0.00 s)
+[ RUN  ] token_file_is_flat_little_endian_uint16
+[  OK  ] token_file_is_flat_little_endian_uint16 (0.00 s)
+[ RUN  ] train_rejects_a_vocabulary_that_does_not_fit_in_uint16
+[  OK  ] train_rejects_a_vocabulary_that_does_not_fit_in_uint16 (0.00 s)
+[ RUN  ] merges_beyond_the_largest_vocabulary_are_rejected
+[  OK  ] merges_beyond_the_largest_vocabulary_are_rejected (0.01 s)
+[ RUN  ] a_merged_token_longer_than_the_byte_limit_is_rejected
+[  OK  ] a_merged_token_longer_than_the_byte_limit_is_rejected (0.00 s)
+30 tests, 0 failed
+--- build-tsan/test_bpe_tokenizer_mt
+[ RUN  ] merge_parallel_handcrafted_runs_across_a_strip_boundary
+[  OK  ] merge_parallel_handcrafted_runs_across_a_strip_boundary (0.00 s)
+[ RUN  ] merge_parallel_pair_that_starts_in_one_strip_and_ends_in_the_next
+[  OK  ] merge_parallel_pair_that_starts_in_one_strip_and_ends_in_the_next (0.00 s)
+[ RUN  ] merge_parallel_all_equal_tokens_for_every_length_and_pool_size
+[  OK  ] merge_parallel_all_equal_tokens_for_every_length_and_pool_size (0.03 s)
+[ RUN  ] merge_parallel_every_binary_sequence_up_to_length_10
+[  OK  ] merge_parallel_every_binary_sequence_up_to_length_10 (4.95 s)
+[ RUN  ] merge_parallel_every_ternary_sequence_up_to_length_6
+[  OK  ] merge_parallel_every_ternary_sequence_up_to_length_6 (1.23 s)
+[ RUN  ] merge_parallel_long_random_runs_with_strips_of_4096_tokens
+[  OK  ] merge_parallel_long_random_runs_with_strips_of_4096_tokens (0.85 s)
+[ RUN  ] merge_parallel_empty_and_single_token_inputs
+[  OK  ] merge_parallel_empty_and_single_token_inputs (0.00 s)
+[ RUN  ] count_parallel_matches_sequential_on_random_and_degenerate_texts
+[  OK  ] count_parallel_matches_sequential_on_random_and_degenerate_texts (0.01 s)
+[ RUN  ] count_parallel_adds_into_the_table_and_the_workspace_does_not_leak_between_calls
+[  OK  ] count_parallel_adds_into_the_table_and_the_workspace_does_not_leak_between_calls (0.00 s)
+[ RUN  ] count_parallel_with_strips_of_2048_tokens_on_a_long_text
+[  OK  ] count_parallel_with_strips_of_2048_tokens_on_a_long_text (0.06 s)
+[ RUN  ] find_best_parallel_matches_sequential_including_ties_between_strips
+[  OK  ] find_best_parallel_matches_sequential_including_ties_between_strips (0.08 s)
+[ RUN  ] find_best_parallel_all_zero_table_gives_count_zero
+[  OK  ] find_best_parallel_all_zero_table_gives_count_zero (0.00 s)
+[ RUN  ] find_best_parallel_tie_between_the_first_bins_of_two_strips_takes_the_smaller_pair
+[  OK  ] find_best_parallel_tie_between_the_first_bins_of_two_strips_takes_the_smaller_pair (0.00 s)
+[ RUN  ] train_parallel_toy_texts_give_the_same_merges_for_every_pool_size
+[  OK  ] train_parallel_toy_texts_give_the_same_merges_for_every_pool_size (1.60 s)
+[ RUN  ] train_parallel_long_runs_cross_the_strips_of_4096_tokens
+[  OK  ] train_parallel_long_runs_cross_the_strips_of_4096_tokens (0.48 s)
+[ RUN  ] encode_parallel_toy_texts_give_the_same_tokens_for_every_pool_size
+[  OK  ] encode_parallel_toy_texts_give_the_same_tokens_for_every_pool_size (0.06 s)
+[ RUN  ] train_and_encode_parallel_on_the_real_corpus_give_the_sequential_result
+[  OK  ] train_and_encode_parallel_on_the_real_corpus_give_the_sequential_result (411.57 s)
+17 tests, 0 failed
+--- build-tsan/test_build_smoke
+[ RUN  ] framework_counts_passing_checks
+[  OK  ] framework_counts_passing_checks (0.00 s)
+[ RUN  ] framework_nan_never_matches_near
+[  OK  ] framework_nan_never_matches_near (0.00 s)
+2 tests, 0 failed
+--- build-tsan/test_cpu_engine
+[ RUN  ] prefill_then_decode_equals_forward_without_cache
+[  OK  ] prefill_then_decode_equals_forward_without_cache (0.00 s)
+[ RUN  ] prefill_then_decode_equals_forward_with_a_sliding_window
+[  OK  ] prefill_then_decode_equals_forward_with_a_sliding_window (0.00 s)
+[ RUN  ] prefill_of_a_single_token_equals_forward_of_that_token
+[  OK  ] prefill_of_a_single_token_equals_forward_of_that_token (0.00 s)
+[ RUN  ] forward_last_logits_is_the_last_row_of_forward
+[  OK  ] forward_last_logits_is_the_last_row_of_forward (0.00 s)
+[ RUN  ] the_window_changes_only_the_positions_that_reach_beyond_it
+[  OK  ] the_window_changes_only_the_positions_that_reach_beyond_it (0.00 s)
+[ RUN  ] greedy_generation_with_cache_equals_greedy_without_cache
+[  OK  ] greedy_generation_with_cache_equals_greedy_without_cache (0.00 s)
+[ RUN  ] greedy_generation_stops_when_the_context_is_full
+[  OK  ] greedy_generation_stops_when_the_context_is_full (0.00 s)
+[ RUN  ] invalid_inputs_are_rejected
+[  OK  ] invalid_inputs_are_rejected (0.00 s)
+[ RUN  ] a_reset_cache_gives_the_same_prefill_as_a_new_cache
+[  OK  ] a_reset_cache_gives_the_same_prefill_as_a_new_cache (0.00 s)
+[ RUN  ] prefill_ignores_the_convolution_history_left_by_a_previous_request
+[  OK  ] prefill_ignores_the_convolution_history_left_by_a_previous_request (0.00 s)
+[ RUN  ] kv_cache_memory_follows_the_formula
+[  OK  ] kv_cache_memory_follows_the_formula (0.00 s)
+[ RUN  ] parallel_engine_gives_the_same_logits_as_the_sequential_one
+[  OK  ] parallel_engine_gives_the_same_logits_as_the_sequential_one (0.15 s)
+[ RUN  ] parallel_engine_gives_the_same_logits_with_a_sliding_window
+[  OK  ] parallel_engine_gives_the_same_logits_with_a_sliding_window (0.14 s)
+[ RUN  ] sequential_engine_reports_one_thread
+[  OK  ] sequential_engine_reports_one_thread (0.00 s)
+[ RUN  ] a_decode_step_of_the_sequential_engine_allocates_only_the_logits_it_returns
+[  OK  ] a_decode_step_of_the_sequential_engine_allocates_only_the_logits_it_returns (0.00 s)
+[ RUN  ] a_second_prefill_of_the_same_length_allocates_only_the_logits_it_returns
+[  OK  ] a_second_prefill_of_the_same_length_allocates_only_the_logits_it_returns (0.00 s)
+[ RUN  ] matches_pytorch_on_the_small_random_model
+export/tiny_full (d_model 64, 2 layers, 2 heads, context 64, window 0)
+  prompt_len   max_abs_err   max_rel_err   greedy_tokens   match
+           1     1.192e-07     1.192e-07              50   identical
+           2     1.490e-07     1.490e-07              50   identical
+           8     1.192e-07     1.192e-07              50   identical
+          33     1.192e-07     1.192e-07              32   identical
+          64     8.941e-08     8.941e-08               1   identical
+[  OK  ] matches_pytorch_on_the_small_random_model (0.44 s)
+[ RUN  ] matches_pytorch_on_a_random_model_with_spread_out_attention_scores
+export/tiny_peaky (d_model 64, 2 layers, 2 heads, context 64, window 0)
+  prompt_len   max_abs_err   max_rel_err   greedy_tokens   match
+           1     2.623e-06     2.111e-06              50   identical
+           2     4.768e-06     3.397e-06              50   identical
+           8     5.722e-06     4.500e-06              50   identical
+          33     6.795e-06     6.553e-06              32   identical
+          64     1.359e-05     1.103e-05               1   identical
+[  OK  ] matches_pytorch_on_a_random_model_with_spread_out_attention_scores (0.37 s)
+[ RUN  ] matches_pytorch_on_the_small_random_model_with_a_window
+export/tiny_window (d_model 64, 2 layers, 2 heads, context 64, window 16)
+  prompt_len   max_abs_err   max_rel_err   greedy_tokens   match
+           1     3.934e-06     3.397e-06              50   identical
+           8     3.815e-06     3.457e-06              50   identical
+          16     5.245e-06     4.301e-06              49   identical
+          17     8.315e-06     8.315e-06              48   identical
+          40     4.947e-06     4.947e-06              25   identical
+          64     5.484e-06     4.947e-06               1   identical
+[  OK  ] matches_pytorch_on_the_small_random_model_with_a_window (0.45 s)
+[ RUN  ] matches_pytorch_on_an_odd_shaped_random_model
+export/tiny_odd (d_model 48, 3 layers, 3 heads, context 40, window 5)
+  prompt_len   max_abs_err   max_rel_err   greedy_tokens   match
+           1     2.861e-06     1.848e-06              40   identical
+           2     4.530e-06     3.725e-06              39   identical
+           5     3.487e-06     3.487e-06              36   identical
+           6     2.861e-06     2.623e-06              35   identical
+          20     3.874e-06     3.874e-06              21   identical
+          40     3.338e-06     3.338e-06               1   identical
+[  OK  ] matches_pytorch_on_an_odd_shaped_random_model (0.25 s)
+[ RUN  ] matches_pytorch_on_the_trained_model
+export/trained (d_model 256, 6 layers, 4 heads, context 256, window 0)
+  prompt_len   max_abs_err   max_rel_err   greedy_tokens   match
+           1     1.144e-05     4.181e-06              50   identical
+           8     1.526e-05     6.855e-06              50   identical
+          32     1.240e-05     5.454e-06              50   identical
+         128     8.583e-06     3.397e-06              50   identical
+         256     7.153e-06     4.694e-06               1   identical
+[  OK  ] matches_pytorch_on_the_trained_model (39.71 s)
+[ RUN  ] matches_pytorch_on_the_large_windowed_model_with_short_prompts
+export/scale_1024x12_w128 (d_model 1024, 12 layers, 16 heads, context 2048, window 128)
+  prompt_len   max_abs_err   max_rel_err   greedy_tokens   match
+           1     4.274e-06     4.274e-06               4   identical
+           8     3.815e-06     2.652e-06               4   identical
+          32     3.695e-06     2.980e-06               4   identical
+[  OK  ] matches_pytorch_on_the_large_windowed_model_with_short_prompts (124.65 s)
+22 tests, 0 failed
+--- build-tsan/test_cpu_ops
+[ RUN  ] embedding_adds_token_row_and_position_row
+[  OK  ] embedding_adds_token_row_and_position_row (0.00 s)
+[ RUN  ] layer_norm_matches_hand_computation
+[  OK  ] layer_norm_matches_hand_computation (0.00 s)
+[ RUN  ] layer_norm_of_a_constant_row_is_beta_and_not_nan
+[  OK  ] layer_norm_of_a_constant_row_is_beta_and_not_nan (0.00 s)
+[ RUN  ] layer_norm_epsilon_matters_when_the_variance_is_tiny
+[  OK  ] layer_norm_epsilon_matters_when_the_variance_is_tiny (0.00 s)
+[ RUN  ] layer_norm_in_place_equals_out_of_place
+[  OK  ] layer_norm_in_place_equals_out_of_place (0.00 s)
+[ RUN  ] matmul_matches_hand_computation
+[  OK  ] matmul_matches_hand_computation (0.00 s)
+[ RUN  ] matvec_matches_hand_computation
+[  OK  ] matvec_matches_hand_computation (0.00 s)
+[ RUN  ] linear_uses_the_weight_as_out_by_in_and_adds_the_bias
+[  OK  ] linear_uses_the_weight_as_out_by_in_and_adds_the_bias (0.00 s)
+[ RUN  ] linear_vector_equals_a_row_of_linear
+[  OK  ] linear_vector_equals_a_row_of_linear (0.00 s)
+[ RUN  ] unembed_is_a_dot_product_with_every_embedding_row
+[  OK  ] unembed_is_a_dot_product_with_every_embedding_row (0.00 s)
+[ RUN  ] conv_from_the_start_of_the_sequence_pads_with_zeros
+[  OK  ] conv_from_the_start_of_the_sequence_pads_with_zeros (0.00 s)
+[ RUN  ] conv_uses_the_history_before_the_first_token
+[  OK  ] conv_uses_the_history_before_the_first_token (0.00 s)
+[ RUN  ] conv_history_keeps_the_last_rows_for_each_sequence_length
+[  OK  ] conv_history_keeps_the_last_rows_for_each_sequence_length (0.00 s)
+[ RUN  ] conv_in_two_chunks_equals_conv_in_one_pass
+[  OK  ] conv_in_two_chunks_equals_conv_in_one_pass (0.00 s)
+[ RUN  ] conv_one_token_at_a_time_equals_conv_in_one_pass
+[  OK  ] conv_one_token_at_a_time_equals_conv_in_one_pass (0.00 s)
+[ RUN  ] conv_of_width_one_is_a_per_channel_scale_and_has_no_history
+[  OK  ] conv_of_width_one_is_a_per_channel_scale_and_has_no_history (0.00 s)
+[ RUN  ] gelu_is_the_exact_erf_form
+[  OK  ] gelu_is_the_exact_erf_form (0.00 s)
+[ RUN  ] residual_add_accumulates_into_the_first_array
+[  OK  ] residual_add_accumulates_into_the_first_array (0.00 s)
+[ RUN  ] argmax_returns_the_first_index_of_the_maximum
+[  OK  ] argmax_returns_the_first_index_of_the_maximum (0.00 s)
+[ RUN  ] split_qkv_writes_q_and_places_k_and_v_by_head_and_position
+[  OK  ] split_qkv_writes_q_and_places_k_and_v_by_head_and_position (0.00 s)
+[ RUN  ] attention_with_equal_scores_averages_the_visible_values
+[  OK  ] attention_with_equal_scores_averages_the_visible_values (0.00 s)
+[ RUN  ] attention_softmax_weights_follow_the_scores
+[  OK  ] attention_softmax_weights_follow_the_scores (0.00 s)
+[ RUN  ] attention_scales_the_scores_by_one_over_sqrt_head_dim
+[  OK  ] attention_scales_the_scores_by_one_over_sqrt_head_dim (0.00 s)
+[ RUN  ] attention_keeps_heads_apart_and_ignores_unused_cache_positions
+[  OK  ] attention_keeps_heads_apart_and_ignores_unused_cache_positions (0.00 s)
+[ RUN  ] attention_of_one_new_token_reads_the_cache_like_the_last_row
+[  OK  ] attention_of_one_new_token_reads_the_cache_like_the_last_row (0.00 s)
+[ RUN  ] attention_scores_far_apart_do_not_overflow
+[  OK  ] attention_scores_far_apart_do_not_overflow (0.00 s)
+[ RUN  ] attention_gives_exactly_the_same_numbers_as_its_first_version
+[  OK  ] attention_gives_exactly_the_same_numbers_as_its_first_version (0.00 s)
+27 tests, 0 failed
+--- build-tsan/test_cpu_ops_mt
+[ RUN  ] matvec_parallel_is_bit_identical_to_sequential
+[  OK  ] matvec_parallel_is_bit_identical_to_sequential (0.09 s)
+[ RUN  ] linear_vector_parallel_is_bit_identical_to_sequential
+[  OK  ] linear_vector_parallel_is_bit_identical_to_sequential (0.34 s)
+[ RUN  ] linear_parallel_is_bit_identical_to_sequential
+[  OK  ] linear_parallel_is_bit_identical_to_sequential (0.71 s)
+[ RUN  ] unembed_parallel_is_bit_identical_to_sequential
+[  OK  ] unembed_parallel_is_bit_identical_to_sequential (0.05 s)
+[ RUN  ] attention_parallel_is_bit_identical_to_sequential
+[  OK  ] attention_parallel_is_bit_identical_to_sequential (0.06 s)
+[ RUN  ] linear_parallel_writes_nothing_outside_its_output
+[  OK  ] linear_parallel_writes_nothing_outside_its_output (0.00 s)
+6 tests, 0 failed
+--- build-tsan/test_cuda_compat_smoke
+backend: CPU emulation (threads), device: CPU emulation (cuda_compat.h)
+[ RUN  ] vector_add_kernel_matches_cpu_loop
+[  OK  ] vector_add_kernel_matches_cpu_loop (0.11 s)
+1 tests, 0 failed
+--- build-tsan/test_gpu_bpe: skipped (TINYLLM_TSAN_SKIP)
+--- build-tsan/test_gpu_engine: skipped (TINYLLM_TSAN_SKIP)
+--- build-tsan/test_gpu_ops: skipped (TINYLLM_TSAN_SKIP)
+--- build-tsan/test_gpu_sampling: skipped (TINYLLM_TSAN_SKIP)
+--- build-tsan/test_sampling
+[ RUN  ] max_and_sum_of_a_small_row
+[  OK  ] max_and_sum_of_a_small_row (0.00 s)
+[ RUN  ] temperature_divides_every_logit
+[  OK  ] temperature_divides_every_logit (0.00 s)
+[ RUN  ] softmax_of_a_small_row_matches_hand_computation
+[  OK  ] softmax_of_a_small_row_matches_hand_computation (0.00 s)
+[ RUN  ] softmax_does_not_overflow_and_ignores_a_shift
+[  OK  ] softmax_does_not_overflow_and_ignores_a_shift (0.00 s)
+[ RUN  ] softmax_can_work_in_place
+[  OK  ] softmax_can_work_in_place (0.00 s)
+[ RUN  ] merge_takes_from_the_first_run_on_equal_probabilities
+[  OK  ] merge_takes_from_the_first_run_on_equal_probabilities (0.00 s)
+[ RUN  ] sort_orders_descending_and_breaks_ties_by_smaller_id
+[  OK  ] sort_orders_descending_and_breaks_ties_by_smaller_id (0.00 s)
+[ RUN  ] sort_matches_stable_sort_for_many_sizes_with_many_ties
+[  OK  ] sort_matches_stable_sort_for_many_sizes_with_many_ties (0.00 s)
+[ RUN  ] scans_accumulate_with_and_without_the_current_element
+[  OK  ] scans_accumulate_with_and_without_the_current_element (0.00 s)
+[ RUN  ] top_k_filter_zeroes_everything_after_position_k
+[  OK  ] top_k_filter_zeroes_everything_after_position_k (0.00 s)
+[ RUN  ] top_k_filter_is_disabled_by_zero_or_by_k_at_least_the_vocabulary
+[  OK  ] top_k_filter_is_disabled_by_zero_or_by_k_at_least_the_vocabulary (0.00 s)
+[ RUN  ] renormalize_makes_the_row_add_up_to_one
+[  OK  ] renormalize_makes_the_row_add_up_to_one (0.00 s)
+[ RUN  ] top_p_filter_keeps_tokens_while_the_probability_before_them_is_below_p
+[  OK  ] top_p_filter_keeps_tokens_while_the_probability_before_them_is_below_p (0.00 s)
+[ RUN  ] top_p_filter_is_disabled_by_p_at_least_one
+[  OK  ] top_p_filter_is_disabled_by_p_at_least_one (0.00 s)
+[ RUN  ] draw_picks_the_slice_of_the_scan_that_contains_the_point
+[  OK  ] draw_picks_the_slice_of_the_scan_that_contains_the_point (0.00 s)
+[ RUN  ] draw_scales_the_point_by_the_total_so_weights_need_not_add_up_to_one
+[  OK  ] draw_scales_the_point_by_the_total_so_weights_need_not_add_up_to_one (0.00 s)
+[ RUN  ] draw_never_returns_a_position_with_weight_zero
+[  OK  ] draw_never_returns_a_position_with_weight_zero (0.00 s)
+[ RUN  ] uniform_from_bits_covers_zero_to_just_below_one
+[  OK  ] uniform_from_bits_covers_zero_to_just_below_one (0.00 s)
+[ RUN  ] temperature_zero_is_greedy_and_matches_argmax
+[  OK  ] temperature_zero_is_greedy_and_matches_argmax (0.00 s)
+[ RUN  ] greedy_on_a_tie_returns_the_smaller_id_like_argmax
+[  OK  ] greedy_on_a_tie_returns_the_smaller_id_like_argmax (0.00 s)
+[ RUN  ] a_very_small_temperature_above_the_threshold_still_picks_the_best_without_overflow
+[  OK  ] a_very_small_temperature_above_the_threshold_still_picks_the_best_without_overflow (0.00 s)
+[ RUN  ] top_k_one_is_greedy_at_any_temperature
+[  OK  ] top_k_one_is_greedy_at_any_temperature (0.00 s)
+[ RUN  ] a_tiny_top_p_keeps_only_the_best_token
+[  OK  ] a_tiny_top_p_keeps_only_the_best_token (0.00 s)
+[ RUN  ] top_k_zero_or_at_least_the_vocabulary_and_top_p_one_leave_the_distribution_alone
+[  OK  ] top_k_zero_or_at_least_the_vocabulary_and_top_p_one_leave_the_distribution_alone (0.00 s)
+[ RUN  ] equal_logits_give_a_uniform_distribution
+[  OK  ] equal_logits_give_a_uniform_distribution (0.06 s)
+[ RUN  ] ties_at_the_top_k_and_top_p_boundary_keep_the_smaller_ids
+[  OK  ] ties_at_the_top_k_and_top_p_boundary_keep_the_smaller_ids (0.17 s)
+[ RUN  ] frequencies_follow_the_softmax_at_temperature_one
+[  OK  ] frequencies_follow_the_softmax_at_temperature_one (0.06 s)
+[ RUN  ] a_higher_temperature_flattens_and_a_lower_one_sharpens
+[  OK  ] a_higher_temperature_flattens_and_a_lower_one_sharpens (0.13 s)
+[ RUN  ] top_k_renormalizes_what_is_left
+[  OK  ] top_k_renormalizes_what_is_left (0.06 s)
+[ RUN  ] top_p_09_matches_the_torch_sampler_of_the_benchmark
+[  OK  ] top_p_09_matches_the_torch_sampler_of_the_benchmark (0.06 s)
+[ RUN  ] top_k_and_top_p_together_apply_top_p_to_the_renormalized_top_k
+[  OK  ] top_k_and_top_p_together_apply_top_p_to_the_renormalized_top_k (0.06 s)
+[ RUN  ] filtered_tokens_are_never_returned
+[  OK  ] filtered_tokens_are_never_returned (0.07 s)
+[ RUN  ] the_same_seed_gives_the_same_sequence_and_another_seed_gives_another
+[  OK  ] the_same_seed_gives_the_same_sequence_and_another_seed_gives_another (0.00 s)
+[ RUN  ] a_batch_gives_the_tokens_of_its_rows_sampled_one_after_another
+[  OK  ] a_batch_gives_the_tokens_of_its_rows_sampled_one_after_another (0.00 s)
+[ RUN  ] a_greedy_batch_takes_the_argmax_of_every_row_and_draws_nothing
+[  OK  ] a_greedy_batch_takes_the_argmax_of_every_row_and_draws_nothing (0.00 s)
+[ RUN  ] a_batch_of_64_rows_of_the_real_vocabulary_returns_valid_tokens
+[  OK  ] a_batch_of_64_rows_of_the_real_vocabulary_returns_valid_tokens (0.02 s)
+[ RUN  ] a_one_token_vocabulary_always_returns_token_zero
+[  OK  ] a_one_token_vocabulary_always_returns_token_zero (0.00 s)
+[ RUN  ] invalid_parameters_and_sizes_are_rejected
+[  OK  ] invalid_parameters_and_sizes_are_rejected (0.00 s)
+[ RUN  ] next_uniform_is_the_number_sample_consumes
+[  OK  ] next_uniform_is_the_number_sample_consumes (0.00 s)
+[ RUN  ] greedy_samplers_draw_no_number
+[  OK  ] greedy_samplers_draw_no_number (0.00 s)
+[ RUN  ] sample_requests_gives_each_request_its_own_parameters_and_generator
+[  OK  ] sample_requests_gives_each_request_its_own_parameters_and_generator (0.00 s)
+[ RUN  ] a_request_gives_the_same_tokens_whoever_shares_its_batch
+[  OK  ] a_request_gives_the_same_tokens_whoever_shares_its_batch (0.00 s)
+[ RUN  ] top_k_one_is_greedy_even_when_two_different_logits_give_the_same_float_probability
+[  OK  ] top_k_one_is_greedy_even_when_two_different_logits_give_the_same_float_probability (0.00 s)
+[ RUN  ] sample_with_uniform_takes_the_number_it_is_given
+[  OK  ] sample_with_uniform_takes_the_number_it_is_given (0.00 s)
+[ RUN  ] sample_requests_rejects_a_missing_sampler
+[  OK  ] sample_requests_rejects_a_missing_sampler (0.00 s)
+45 tests, 0 failed
+--- build-tsan/test_server
+[ RUN  ] every_request_answered_exactly_once_with_sixteen_clients
+[  OK  ] every_request_answered_exactly_once_with_sixteen_clients (0.45 s)
+[ RUN  ] greedy_output_equals_single_request_engine_whatever_the_batch
+[  OK  ] greedy_output_equals_single_request_engine_whatever_the_batch (0.22 s)
+[ RUN  ] sampled_output_equals_single_request_engine_whatever_the_interleaving
+[  OK  ] sampled_output_equals_single_request_engine_whatever_the_interleaving (0.20 s)
+[ RUN  ] same_prompt_with_different_seeds_gives_different_text
+[  OK  ] same_prompt_with_different_seeds_gives_different_text (0.03 s)
+[ RUN  ] completion_timestamps_are_ordered
+[  OK  ] completion_timestamps_are_ordered (0.01 s)
+[ RUN  ] bad_requests_are_rejected_through_the_future
+[  OK  ] bad_requests_are_rejected_through_the_future (0.07 s)
+[ RUN  ] prompt_that_fills_the_context_gets_one_token_and_longer_requests_are_clamped
+[  OK  ] prompt_that_fills_the_context_gets_one_token_and_longer_requests_are_clamped (0.06 s)
+[ RUN  ] full_queue_answers_server_busy_and_the_accepted_requests_still_finish
+[  OK  ] full_queue_answers_server_busy_and_the_accepted_requests_still_finish (0.01 s)
+[ RUN  ] drain_shutdown_finishes_every_pending_request
+[  OK  ] drain_shutdown_finishes_every_pending_request (0.05 s)
+[ RUN  ] cancel_shutdown_fails_every_pending_request_exactly_once
+[  OK  ] cancel_shutdown_fails_every_pending_request_exactly_once (0.00 s)
+[ RUN  ] destroying_a_busy_server_answers_every_request
+[  OK  ] destroying_a_busy_server_answers_every_request (0.06 s)
+[ RUN  ] shutdown_twice_and_from_two_threads_is_harmless
+[  OK  ] shutdown_twice_and_from_two_threads_is_harmless (0.00 s)
+[ RUN  ] clients_racing_with_shutdown_get_a_value_or_server_stopped_never_nothing
+[  OK  ] clients_racing_with_shutdown_get_a_value_or_server_stopped_never_nothing (0.00 s)
+[ RUN  ] a_request_that_arrives_mid_flight_joins_the_next_step_and_can_finish_first
+[  OK  ] a_request_that_arrives_mid_flight_joins_the_next_step_and_can_finish_first (0.02 s)
+[ RUN  ] the_batch_never_exceeds_max_batch_and_slots_are_valid_and_distinct
+[  OK  ] the_batch_never_exceeds_max_batch_and_slots_are_valid_and_distinct (0.05 s)
+[ RUN  ] only_the_scheduler_thread_calls_the_backend
+[  OK  ] only_the_scheduler_thread_calls_the_backend (0.02 s)
+[ RUN  ] a_request_for_one_token_leaves_right_after_prefill
+[  OK  ] a_request_for_one_token_leaves_right_after_prefill (0.00 s)
+[ RUN  ] a_prefill_failure_fails_that_request_with_a_generic_error_and_the_server_goes_on
+[  OK  ] a_prefill_failure_fails_that_request_with_a_generic_error_and_the_server_goes_on (0.00 s)
+[ RUN  ] a_decode_failure_fails_the_active_requests_and_frees_their_slots
+[  OK  ] a_decode_failure_fails_the_active_requests_and_frees_their_slots (0.04 s)
+[ RUN  ] cpu_backend_modes_give_the_same_tokens
+[  OK  ] cpu_backend_modes_give_the_same_tokens (0.17 s)
+[ RUN  ] cpu_backend_refuses_a_batch_that_repeats_a_slot_and_changes_nothing
+[  OK  ] cpu_backend_refuses_a_batch_that_repeats_a_slot_and_changes_nothing (0.01 s)
+[ RUN  ] cpu_backend_reports_the_kv_memory_of_a_slot
+[  OK  ] cpu_backend_reports_the_kv_memory_of_a_slot (0.00 s)
+[ RUN  ] server_refuses_a_batch_larger_than_the_backend_slots_and_a_mismatched_tokenizer
+[  OK  ] server_refuses_a_batch_larger_than_the_backend_slots_and_a_mismatched_tokenizer (0.00 s)
+[ RUN  ] metrics_add_up_after_a_run
+[  OK  ] metrics_add_up_after_a_run (0.04 s)
+[ RUN  ] percentile_interpolates_like_numpy
+[  OK  ] percentile_interpolates_like_numpy (0.00 s)
+[ RUN  ] latency_log_is_safe_under_concurrent_writers_and_readers
+[  OK  ] latency_log_is_safe_under_concurrent_writers_and_readers (0.05 s)
+[ RUN  ] reporter_calls_back_periodically_and_stops_at_once
+[  OK  ] reporter_calls_back_periodically_and_stops_at_once (0.01 s)
+27 tests, 0 failed
+--- build-tsan/test_server_gpu
+[ RUN  ] factory_builds_the_cpu_backend
+[  OK  ] factory_builds_the_cpu_backend (0.00 s)
+[ RUN  ] device_names_are_parsed_strictly
+[  OK  ] device_names_are_parsed_strictly (0.00 s)
+[ RUN  ] gpu_device_without_cuda_is_a_clear_runtime_error
+[  OK  ] gpu_device_without_cuda_is_a_clear_runtime_error (0.00 s)
+3 tests, 0 failed
+--- build-tsan/test_thread_pool
+[ RUN  ] submit_returns_the_result_of_every_job
+[  OK  ] submit_returns_the_result_of_every_job (0.02 s)
+[ RUN  ] destructor_runs_the_jobs_already_queued
+[  OK  ] destructor_runs_the_jobs_already_queued (0.01 s)
+[ RUN  ] parallel_for_covers_each_index_exactly_once
+[  OK  ] parallel_for_covers_each_index_exactly_once (0.01 s)
+[ RUN  ] parallel_for_makes_at_most_one_strip_per_worker
+[  OK  ] parallel_for_makes_at_most_one_strip_per_worker (0.00 s)
+[ RUN  ] parallel_for_never_makes_a_strip_smaller_than_min_items
+[  OK  ] parallel_for_never_makes_a_strip_smaller_than_min_items (0.00 s)
+[ RUN  ] parallel_for_with_an_empty_range_calls_nothing
+[  OK  ] parallel_for_with_an_empty_range_calls_nothing (0.00 s)
+[ RUN  ] parallel_for_rethrows_after_every_strip_finished
+[  OK  ] parallel_for_rethrows_after_every_strip_finished (0.02 s)
+[ RUN  ] pool_without_workers_is_rejected
+[  OK  ] pool_without_workers_is_rejected (0.00 s)
+8 tests, 0 failed
+--- build-tsan/test_weights
+[ RUN  ] parameter_count_matches_the_hand_computed_layout
+[  OK  ] parameter_count_matches_the_hand_computed_layout (0.00 s)
+[ RUN  ] each_tensor_is_read_from_its_place_in_the_file
+[  OK  ] each_tensor_is_read_from_its_place_in_the_file (0.00 s)
+[ RUN  ] a_wrong_magic_is_rejected
+[  OK  ] a_wrong_magic_is_rejected (0.00 s)
+[ RUN  ] an_unknown_version_is_rejected
+[  OK  ] an_unknown_version_is_rejected (0.00 s)
+[ RUN  ] a_truncated_file_is_rejected_with_both_sizes
+[  OK  ] a_truncated_file_is_rejected_with_both_sizes (0.00 s)
+[ RUN  ] a_file_with_extra_bytes_is_rejected
+[  OK  ] a_file_with_extra_bytes_is_rejected (0.00 s)
+[ RUN  ] a_missing_file_is_rejected
+[  OK  ] a_missing_file_is_rejected (0.00 s)
+[ RUN  ] a_file_shorter_than_the_header_is_rejected
+[  OK  ] a_file_shorter_than_the_header_is_rejected (0.00 s)
+[ RUN  ] inconsistent_configs_are_rejected_before_reading_any_tensor
+[  OK  ] inconsistent_configs_are_rejected_before_reading_any_tensor (0.00 s)
+[ RUN  ] a_vocabulary_larger_than_the_16_bit_token_ids_is_rejected
+[  OK  ] a_vocabulary_larger_than_the_16_bit_token_ids_is_rejected (0.00 s)
+[ RUN  ] sizes_that_overflow_the_int_indexing_of_the_cpu_operations_are_rejected
+[  OK  ] sizes_that_overflow_the_int_indexing_of_the_cpu_operations_are_rejected (0.00 s)
+11 tests, 0 failed
+=== build-tsan: 13 test program(s) run under TSan ===
+=== total: 1001 s ===
+All requested test runs passed.
+== run_all_tests.sh --tsan exit 0, ended 2026-12-19T02:42:22-04:00, 1001 s, load 1.58 10.53 12.60
