@@ -60,12 +60,17 @@ build-cuda/server_demo ... --device gpu
 ```
 # results/torch/: CUDA eager y compiled; CPU con 1, 2, 4, 6, 8, 12 y 16 hilos
 scripts/bench_torch.sh
+# results/torch/scale_<cfg>_cuda.csv: PyTorch en la GPU sobre los otros cinco modelos de escalado (E64, D135)
+scripts/bench_torch_scale.sh
 # results/ours/cpu_seq/ (D25, D26)
 scripts/bench_ours.sh
 # results/ours/cpu_mt/: 1, 2, 4, 6, 8, 12 y 16 hilos (D29)
 scripts/bench_ours.sh --sweep
-# results/ours/gpu_engine/, gpu_sampling/, server/ y gpu_tokenizer/
+# results/ours/gpu_engine/ (seis modelos de escalado), gpu_sampling/, server/ (con latencies_*.csv),
+# gpu_tokenizer/ y el barrido del corpus (corpus_sweep.csv y cpu_mt/tokenizer_corpus_sweep.csv)
 scripts/bench_ours.sh --gpu
+# sólo el barrido del tokenizador sobre prefijos del corpus (E65, D135)
+scripts/bench_ours.sh --corpus-sweep
 # results/ours/gpu_engine/kernels_cpu_mt.csv: cruce de la GPU contra CPU-mt, kernel por kernel (E62)
 bench_gpu_engine --part kernels --impl none --cpu 1 --cpu-mt 2,4,6,8,12,16 --preliminary 0
 # todo lo anterior
@@ -80,7 +85,7 @@ scripts/profile_gpu.sh
 
 ### A.5 Segunda sesión de medición (D134)
 
-Los cinco modelos de escalado que faltaban en la GPU (E63), PyTorch en la GPU sobre esos modelos (E64), el tokenizador con prefijos del corpus (E65), la latencia por petición del servidor (E66) y la salida de ThreadSanitizer (E67). Cada medición se lanzó sola, con la carga de 1 minuto por debajo de 1,0, y la salida pasó por `scripts/sanitize_paths.sh`. `<cfg>` es `512x6`, `512x12`, `768x6`, `768x12` o `1024x6`.
+Los cinco modelos de escalado que faltaban en la GPU (E63), PyTorch en la GPU sobre esos modelos (E64), el tokenizador con prefijos del corpus (E65), la latencia por petición del servidor (E66) y la salida de ThreadSanitizer (E67). Estos son los comandos tal como se corrieron; desde D135 los mismos comandos están en `scripts/bench_ours.sh --gpu` (E63, E65, E66) y en `scripts/bench_torch_scale.sh` (E64), que llama el notebook de Colab. Cada medición se lanzó sola, con la carga de 1 minuto por debajo de 1,0, y la salida pasó por `scripts/sanitize_paths.sh`. `<cfg>` es `512x6`, `512x12`, `768x6`, `768x12` o `1024x6`.
 
 ```
 # E63: results/ours/gpu_engine/scale_<cfg>.csv (agregadas después al final de all.csv)
