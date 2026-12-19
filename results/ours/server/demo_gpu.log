@@ -1,0 +1,80 @@
+== load before 1.19 1.17 1.33 gpu 0 %
+TinyLLM inference server
+  model     6 layers, d_model 256, context 256, vocabulary 1024
+  backend   gpu
+  batch     up to 16 requests, KV cache 3.00 MiB each (48.0 MiB in total)
+  clients   4 x 1 in flight, 32 tokens per request, 60 s
+  sampling  temperature 0.8, top-k 40, top-p 0.95, one seed per request
+
+[   1.0s] batch  4/16  queue   0  done   168  tokens/s  5472.5 (avg  5472.1)  p50    20.5 ms  p95    31.4 ms
+[   2.0s] batch  4/16  queue   0  done   372  tokens/s  6480.2 (avg  5976.2)  p50    18.9 ms  p95    30.1 ms
+[   3.0s] batch  4/16  queue   0  done   564  tokens/s  6163.4 (avg  6038.6)  p50    18.9 ms  p95    29.7 ms
+[   4.0s] batch  0/16  queue   2  done   736  tokens/s  5433.5 (avg  5887.3)  p50    19.3 ms  p95    29.2 ms
+[   5.0s] batch  1/16  queue   1  done   912  tokens/s  5632.9 (avg  5836.4)  p50    19.5 ms  p95    29.2 ms
+[   6.0s] batch  4/16  queue   0  done  1096  tokens/s  5899.3 (avg  5846.9)  p50    19.3 ms  p95    29.2 ms
+[   7.0s] batch  4/16  queue   0  done  1288  tokens/s  6163.2 (avg  5892.1)  p50    19.1 ms  p95    29.2 ms
+[   8.0s] batch  4/16  queue   0  done  1476  tokens/s  6006.2 (avg  5906.3)  p50    19.1 ms  p95    29.1 ms
+[   9.0s] batch  0/16  queue   2  done  1680  tokens/s  6502.2 (avg  5972.5)  p50    19.0 ms  p95    29.0 ms
+[  10.0s] batch  4/16  queue   0  done  1876  tokens/s  6348.1 (avg  6010.1)  p50    18.9 ms  p95    28.9 ms
+[  11.0s] batch  4/16  queue   0  done  2080  tokens/s  6511.8 (avg  6055.7)  p50    18.9 ms  p95    28.8 ms
+[  12.0s] batch  4/16  queue   0  done  2272  tokens/s  6108.9 (avg  6060.2)  p50    18.9 ms  p95    28.8 ms
+[  13.0s] batch  4/16  queue   0  done  2464  tokens/s  6203.8 (avg  6071.2)  p50    18.8 ms  p95    28.8 ms
+[  14.0s] batch  4/16  queue   0  done  2668  tokens/s  6470.5 (avg  6099.7)  p50    18.8 ms  p95    28.7 ms
+[  15.0s] batch  4/16  queue   0  done  2868  tokens/s  6471.4 (avg  6124.5)  p50    18.7 ms  p95    28.7 ms
+[  16.0s] batch  4/16  queue   0  done  3080  tokens/s  6721.4 (avg  6161.8)  p50    18.6 ms  p95    28.6 ms
+[  17.0s] batch  2/16  queue   0  done  3292  tokens/s  6741.6 (avg  6195.9)  p50    18.5 ms  p95    28.6 ms
+[  18.0s] batch  4/16  queue   0  done  3504  tokens/s  6856.2 (avg  6232.6)  p50    18.5 ms  p95    28.5 ms
+[  19.0s] batch  4/16  queue   0  done  3708  tokens/s  6569.8 (avg  6250.4)  p50    18.4 ms  p95    28.5 ms
+[  20.0s] batch  4/16  queue   0  done  3916  tokens/s  6640.8 (avg  6269.9)  p50    18.4 ms  p95    28.5 ms
+[  21.0s] batch  4/16  queue   0  done  4120  tokens/s  6475.7 (avg  6279.7)  p50    18.5 ms  p95    28.4 ms
+[  22.0s] batch  4/16  queue   0  done  4332  tokens/s  6802.0 (avg  6303.4)  p50    18.4 ms  p95    28.4 ms
+[  23.0s] batch  4/16  queue   0  done  4544  tokens/s  6777.8 (avg  6324.1)  p50    18.4 ms  p95    28.4 ms
+[  24.0s] batch  4/16  queue   0  done  4760  tokens/s  6932.8 (avg  6349.4)  p50    18.3 ms  p95    28.3 ms
+[  25.0s] batch  4/16  queue   0  done  4980  tokens/s  6949.8 (avg  6373.4)  p50    18.3 ms  p95    28.3 ms
+[  26.0s] batch  4/16  queue   0  done  5184  tokens/s  6626.0 (avg  6383.2)  p50    18.3 ms  p95    28.3 ms
+[  27.0s] batch  4/16  queue   0  done  5400  tokens/s  6808.2 (avg  6398.9)  p50    18.2 ms  p95    28.3 ms
+[  28.0s] batch  4/16  queue   0  done  5604  tokens/s  6620.5 (avg  6406.8)  p50    18.2 ms  p95    28.2 ms
+[  29.0s] batch  4/16  queue   0  done  5776  tokens/s  5495.6 (avg  6375.4)  p50    18.3 ms  p95    28.2 ms
+[  30.0s] batch  3/16  queue   1  done  5961  tokens/s  5908.5 (avg  6359.8)  p50    18.3 ms  p95    28.2 ms
+[  31.0s] batch  0/16  queue   3  done  6180  tokens/s  6912.3 (avg  6377.6)  p50    18.3 ms  p95    28.2 ms
+[  32.0s] batch  4/16  queue   0  done  6364  tokens/s  5987.0 (avg  6365.4)  p50    18.3 ms  p95    28.2 ms
+[  33.0s] batch  1/16  queue   0  done  6568  tokens/s  6425.2 (avg  6367.2)  p50    18.3 ms  p95    28.2 ms
+[  34.0s] batch  4/16  queue   0  done  6780  tokens/s  6839.8 (avg  6381.1)  p50    18.3 ms  p95    28.1 ms
+[  35.0s] batch  4/16  queue   0  done  6988  tokens/s  6704.5 (avg  6390.4)  p50    18.3 ms  p95    28.1 ms
+[  36.0s] batch  4/16  queue   0  done  7192  tokens/s  6530.3 (avg  6394.3)  p50    18.3 ms  p95    28.1 ms
+[  37.0s] batch  4/16  queue   0  done  7404  tokens/s  6695.5 (avg  6402.4)  p50    18.2 ms  p95    28.0 ms
+[  38.0s] batch  4/16  queue   0  done  7612  tokens/s  6656.6 (avg  6409.1)  p50    18.2 ms  p95    28.0 ms
+[  39.0s] batch  4/16  queue   0  done  7820  tokens/s  6672.4 (avg  6415.9)  p50    18.2 ms  p95    28.0 ms
+[  40.0s] batch  4/16  queue   0  done  8036  tokens/s  6927.7 (avg  6428.7)  p50    18.2 ms  p95    28.0 ms
+[  41.0s] batch  3/16  queue   1  done  8252  tokens/s  6833.1 (avg  6438.5)  p50    18.2 ms  p95    27.9 ms
+[  42.0s] batch  4/16  queue   0  done  8460  tokens/s  6710.2 (avg  6445.0)  p50    18.2 ms  p95    27.9 ms
+[  43.0s] batch  4/16  queue   0  done  8672  tokens/s  6739.7 (avg  6451.9)  p50    18.2 ms  p95    27.9 ms
+[  44.0s] batch  4/16  queue   0  done  8884  tokens/s  6786.2 (avg  6459.5)  p50    18.2 ms  p95    27.8 ms
+[  45.0s] batch  4/16  queue   0  done  9092  tokens/s  6683.1 (avg  6464.4)  p50    18.2 ms  p95    27.8 ms
+[  46.0s] batch  4/16  queue   0  done  9300  tokens/s  6679.6 (avg  6469.1)  p50    18.2 ms  p95    27.7 ms
+[  47.0s] batch  4/16  queue   0  done  9504  tokens/s  6491.5 (avg  6469.6)  p50    18.2 ms  p95    27.7 ms
+[  48.0s] batch  0/16  queue   2  done  9724  tokens/s  6978.4 (avg  6480.2)  p50    18.2 ms  p95    27.7 ms
+[  49.0s] batch  4/16  queue   0  done  9940  tokens/s  7000.2 (avg  6490.8)  p50    18.2 ms  p95    27.7 ms
+[  50.0s] batch  4/16  queue   0  done 10152  tokens/s  6704.0 (avg  6495.1)  p50    18.2 ms  p95    27.6 ms
+[  51.0s] batch  4/16  queue   0  done 10364  tokens/s  6773.9 (avg  6500.5)  p50    18.2 ms  p95    27.5 ms
+[  52.0s] batch  4/16  queue   0  done 10584  tokens/s  6975.9 (avg  6509.8)  p50    18.1 ms  p95    27.5 ms
+[  53.0s] batch  3/16  queue   1  done 10781  tokens/s  6306.8 (avg  6506.0)  p50    18.2 ms  p95    27.5 ms
+[  54.0s] batch  2/16  queue   0  done 10988  tokens/s  6530.1 (avg  6506.5)  p50    18.2 ms  p95    27.4 ms
+[  55.0s] batch  4/16  queue   0  done 11196  tokens/s  6769.1 (avg  6511.2)  p50    18.2 ms  p95    27.4 ms
+[  56.0s] batch  4/16  queue   0  done 11404  tokens/s  6558.7 (avg  6512.1)  p50    18.2 ms  p95    27.4 ms
+[  57.0s] batch  4/16  queue   0  done 11608  tokens/s  6602.8 (avg  6513.7)  p50    18.2 ms  p95    27.4 ms
+[  58.0s] batch  4/16  queue   0  done 11812  tokens/s  6429.8 (avg  6512.2)  p50    18.2 ms  p95    27.4 ms
+[  59.0s] batch  4/16  queue   0  done 12024  tokens/s  6816.1 (avg  6517.4)  p50    18.2 ms  p95    27.3 ms
+
+(individual responses omitted; the first three of the run:)
+[client  2] #1    12 -> 32 tokens in   55.7 ms  (queue 0.0, prefill 26.1, decode 29.5)
+[client  1] #3    13 -> 32 tokens in   56.2 ms  (queue 27.1, prefill 2.2, decode 26.9)
+[client  0] #0    12 -> 32 tokens in   56.4 ms  (queue 26.8, prefill 2.2, decode 26.9)
+
+Summary (60.0 s)
+  requests    12216 answered, 0 failed, 0 rejected
+  tokens      390912 generated (6513.0 per second), 130776 prompt tokens
+  latency     p50 18.2 ms, p95 27.3 ms, mean 19.6 ms
+  batch       average 3.88 of 16 over 97700 decode steps
+  a request   tokenize 0.02 ms + queue 1.07 ms + prefill 1.51 ms + decode 17.0 ms + wake-up 0.031 ms (mean)
+== load after 1.33 1.20 1.33

@@ -9,6 +9,7 @@
 // so one run shows every broken check. The macros are named EXPECT_* because
 // cuda_compat.h already defines CHECK for CUDA error codes.
 
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -50,9 +51,12 @@ inline int runAllTests() {
   for (const TestCase& test : registeredTests()) {
     const int failuresBefore = failedCheckCount();
     std::printf("[ RUN  ] %s\n", test.name.c_str());
+    const auto begin = std::chrono::steady_clock::now();
     test.body();
+    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
     const bool passed = failedCheckCount() == failuresBefore;
-    std::printf("[ %s ] %s\n", passed ? " OK " : "FAIL", test.name.c_str());
+    // The time of each test shows which ones dominate a run (the emulated GPU tests are the slow ones).
+    std::printf("[ %s ] %s (%.2f s)\n", passed ? " OK " : "FAIL", test.name.c_str(), seconds);
     if (!passed) {
       ++failedTests;
     }

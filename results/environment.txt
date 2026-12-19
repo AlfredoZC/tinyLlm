@@ -1,0 +1,28 @@
+date: 2026-12-17T10:59:07-04:00
+gpu: NVIDIA GeForce RTX 4050 Laptop GPU, 576.80, 6141 MiB, 8.9
+gpu sm clock max (MHz): 3105 MHz  mem clock max: 8001 MHz
+    Max Clocks
+        Graphics                          : 3105 MHz
+        SM                                : 3105 MHz
+        Memory                            : 8001 MHz
+        Video                             : 2415 MHz
+    Max Customer Boost Clocks
+        Graphics                          : N/A
+power limit: [N/A], 105.00 W
+cuda toolkit: Build cuda_12.9.r12.9/compiler.36037853_0
+cuda driver max: CUDA Version: 12.9
+nsys: NVIDIA Nsight Systems version 2025.1.3.140-251335620677v0
+ncu: Version 2025.2.1.0 (build 35987062) (public-release)
+compute-sanitizer: Version 2025.2.1.0 (build 35969825) (public-release)
+cpu: 13th Gen Intel(R) Core(TM) i7-13620H
+logical cpus: 16
+cpu governor: not visible in WSL2
+power mode: not visible from WSL2 (laptop; Windows power plan not read)
+wsl kernel: 6.6.87.2-microsoft-standard-WSL2
+os: Ubuntu 24.04.1 LTS
+c++ compiler: c++ (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+cmake: cmake version 3.28.3
+python: Python 3.12.3
+torch: 2.11.0+cu128 | torch cuda runtime: 12.8 | tokenizers: 0.23.3 | matplotlib: 3.11.2
+build: Release; build-bench (USE_CUDA=OFF), build-bench-cuda (USE_CUDA=ON); flags: -O3 -DNDEBUG
+session start (before the first build): load 0.81 1.84 11.22 (the 15-minute average was still draining from earlier work), GPU 0 %; each group of measurements waited for the load to drop (load before/after is in every results/*/*.log)

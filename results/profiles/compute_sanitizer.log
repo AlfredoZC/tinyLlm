@@ -1,0 +1,32 @@
+== test_gpu_ops --tool memcheck 2026-12-17T11:45:18-04:00
+19 tests, 0 failed
+========= ERROR SUMMARY: 0 errors
+exit 0
+== test_gpu_ops --tool racecheck 2026-12-17T11:45:19-04:00
+19 tests, 0 failed
+========= RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)
+exit 0
+== test_gpu_sampling --tool memcheck 2026-12-17T11:45:24-04:00
+31 tests, 0 failed
+========= ERROR SUMMARY: 0 errors
+exit 0
+== test_gpu_sampling --tool racecheck 2026-12-17T11:46:00-04:00
+exit 124
+== test_gpu_engine --tool memcheck 2026-12-17T11:58:48-04:00
+17 tests, 0 failed
+========= ERROR SUMMARY: 2 errors
+exit 9 (124 = stopped by the 900 s limit)
+== test_gpu_engine --tool racecheck 2026-12-17T11:59:41-04:00
+17 tests, 0 failed
+========= RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)
+exit 0 (124 = stopped by the 900 s limit)
+== test_gpu_bpe --tool memcheck 2026-12-17T12:03:33-04:00
+21 tests, 0 failed
+========= ERROR SUMMARY: 0 errors
+exit 0 (124 = stopped by the 900 s limit)
+== test_gpu_bpe --tool racecheck 2026-12-17T12:04:46-04:00
+exit 124 (124 = stopped by the 900 s limit)
+SANDONE
+Notes: the 2 errors of test_gpu_engine --tool memcheck are cudaErrorMemoryAllocation ("out of memory") raised on purpose by the test
+an_engine_that_does_not_fit_in_the_device_fails_cleanly_and_the_next_one_works (GpuEngine constructor, cudaMalloc and cudaGetLastError); the run
+with 17 tests, 0 failed has no other error. racecheck on test_gpu_sampling (600 s limit) and test_gpu_bpe (900 s limit) did not finish: exit 124.

@@ -1,0 +1,144 @@
+== cuda: load before 0.53 0.67 0.96
+~/venvs/tinyllm/lib/python3.12/site-packages/torch/_inductor/compile_fx.py:322: UserWarning: TensorFloat32 tensor cores for float32 matrix multiplication available but not enabled. Consider setting `torch.set_float32_matmul_precision('high')` for better performance.
+  warnings.warn(
+W1217 10:25:13.448000 607344 torch/_inductor/utils.py:1731] [0/0] Not enough SMs to use max_autotune_gemm mode
+W1217 10:25:15.937000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:25:20.388000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:25:32.300000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (24 instances)
+W1217 10:25:35.509000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (24 instances)
+W1217 10:26:05.363000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (24 instances)
+W1217 10:26:11.533000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (24 instances)
+W1217 10:26:13.259000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (36 instances). Found from : 
+W1217 10:26:13.259000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]    File "<repo>/reference/bench_torch.py", line 122, in <lambda>
+W1217 10:26:13.259000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     for mode, fn in variants(lambda: model.prefill(prompt, cache), args):
+W1217 10:26:13.259000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]   File "~/venvs/tinyllm/lib/python3.12/site-packages/torch/utils/_contextlib.py", line 124, in decorate_context
+W1217 10:26:13.259000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     return func(*args, **kwargs)
+W1217 10:26:13.259000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]   File "<repo>/reference/model.py", line 167, in prefill
+W1217 10:26:13.259000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     cache["conv"][layer].copy_(history)
+W1217 10:26:13.259000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] 
+W1217 10:26:14.796000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (36 instances). Found from : 
+W1217 10:26:14.796000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]    File "<repo>/reference/bench_torch.py", line 122, in <lambda>
+W1217 10:26:14.796000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     for mode, fn in variants(lambda: model.prefill(prompt, cache), args):
+W1217 10:26:14.796000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]   File "~/venvs/tinyllm/lib/python3.12/site-packages/torch/utils/_contextlib.py", line 124, in decorate_context
+W1217 10:26:14.796000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     return func(*args, **kwargs)
+W1217 10:26:14.796000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]   File "<repo>/reference/model.py", line 167, in prefill
+W1217 10:26:14.796000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     cache["conv"][layer].copy_(history)
+W1217 10:26:14.796000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] 
+W1217 10:26:15.275000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (36 instances). Found from : 
+W1217 10:26:15.275000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]    File "<repo>/reference/bench_torch.py", line 122, in <lambda>
+W1217 10:26:15.275000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     for mode, fn in variants(lambda: model.prefill(prompt, cache), args):
+W1217 10:26:15.275000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]   File "~/venvs/tinyllm/lib/python3.12/site-packages/torch/utils/_contextlib.py", line 124, in decorate_context
+W1217 10:26:15.275000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     return func(*args, **kwargs)
+W1217 10:26:15.275000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]   File "<repo>/reference/model.py", line 167, in prefill
+W1217 10:26:15.275000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     cache["conv"][layer].copy_(history)
+W1217 10:26:15.275000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] 
+W1217 10:26:19.029000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (36 instances). Found from : 
+W1217 10:26:19.029000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]    File "<repo>/reference/bench_torch.py", line 122, in <lambda>
+W1217 10:26:19.029000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     for mode, fn in variants(lambda: model.prefill(prompt, cache), args):
+W1217 10:26:19.029000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]   File "~/venvs/tinyllm/lib/python3.12/site-packages/torch/utils/_contextlib.py", line 124, in decorate_context
+W1217 10:26:19.029000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     return func(*args, **kwargs)
+W1217 10:26:19.029000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]   File "<repo>/reference/model.py", line 167, in prefill
+W1217 10:26:19.029000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     cache["conv"][layer].copy_(history)
+W1217 10:26:19.029000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] 
+W1217 10:26:39.908000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:40.486000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:40.973000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:41.491000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:41.976000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:42.773000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:43.267000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:43.744000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:44.240000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:44.731000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:45.244000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:45.743000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:46.261000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:46.746000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:47.234000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:48.050000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:48.576000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:49.084000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:49.594000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:50.085000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:50.586000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:51.093000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:51.606000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:52.093000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:52.592000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:53.098000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:53.981000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:54.496000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:55.009000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:55.520000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:56.024000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:56.531000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:57.022000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:57.517000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:58.038000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:58.545000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:59.050000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:26:59.563000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:27:00.072000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:27:01.020000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:27:01.537000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:27:02.049000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:27:02.575000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:27:03.115000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:27:03.635000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:27:04.150000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:27:04.691000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:27:05.234000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:27:05.746000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:27:06.253000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:27:06.785000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:27:07.302000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:27:07.830000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:27:08.856000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:27:09.386000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:27:09.935000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:27:13.210000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:27:13.806000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:27:14.397000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:27:14.969000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:27:15.515000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:27:16.044000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:27:16.579000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1217 10:27:17.108000 607344 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+device cuda, threads 8, torch 2.11.0+cu128, NVIDIA GeForce RTX 4050 Laptop GPU
+  S1  batch 1, context 32                        eager     median     3.2111 ms/token  (min 2.7609, max 3.4579)
+  S1  batch 1, context 32                        compiled  median     1.4713 ms/token  (min 1.3092, max 1.7771)
+  S1  batch 1, context 256                       eager     median     2.7209 ms/token  (min 2.5359, max 3.8305)
+  S1  batch 1, context 256                       compiled  median     1.5605 ms/token  (min 1.4579, max 1.8264)
+  S2  batch 1, context 2048                      eager     median     7.5476 ms/token  (min 7.3902, max 7.9088)
+  S2  batch 1, context 2048                      compiled  median     8.5586 ms/token  (min 8.3807, max 56.2402)
+  S2  batch 16, context 2048                     eager     median    34.2414 ms/token  (min 33.7617, max 34.5573)
+  S2  batch 16, context 2048                     compiled  median    34.8520 ms/token  (min 34.4277, max 37.3349)
+  S3  prompt 32                                  eager     median     6.6947 ms to first token  (min 6.4610, max 6.9181)
+  S3  prompt 32                                  compiled  median     5.0478 ms to first token  (min 4.8680, max 6.6476)
+  S3  prompt 128                                 eager     median     7.7285 ms to first token  (min 7.4166, max 8.2792)
+  S3  prompt 128                                 compiled  median     7.9601 ms to first token  (min 7.7021, max 8.4670)
+  S3  prompt 512                                 eager     median    28.3050 ms to first token  (min 28.1412, max 28.8089)
+  S3  prompt 512                                 compiled  median    29.2360 ms to first token  (min 28.8690, max 29.4348)
+  S3  prompt 2048                                eager     median   154.9707 ms to first token  (min 154.3629, max 156.6547)
+  S3  prompt 2048                                compiled  median   154.6539 ms to first token  (min 153.9129, max 156.3623)
+  S4  N 512, full causal                         eager     median     0.2724 ms  (min 0.2450, max 0.3244)
+  S4  N 512, full causal                         compiled  median     0.3150 ms  (min 0.2894, max 0.4220)
+  S4  N 512, window 128                          eager     median     0.4484 ms  (min 0.4230, max 0.4640)
+  S4  N 512, window 128                          compiled  median     0.4429 ms  (min 0.4347, max 0.4712)
+  S4  N 1024, full causal                        eager     median     0.7310 ms  (min 0.6890, max 0.7670)
+  S4  N 1024, full causal                        compiled  median     0.8743 ms  (min 0.8439, max 0.8997)
+  S4  N 1024, window 128                         eager     median     1.3232 ms  (min 1.3098, max 1.3565)
+  S4  N 1024, window 128                         compiled  median     1.4819 ms  (min 1.4739, max 1.5296)
+  S4  N 2048, full causal                        eager     median     2.5314 ms  (min 2.5205, max 2.6061)
+  S4  N 2048, full causal                        compiled  median     2.8583 ms  (min 2.7928, max 2.9085)
+  S4  N 2048, window 128                         eager     median     5.0524 ms  (min 5.0211, max 5.0946)
+  S4  N 2048, window 128                         compiled  median     5.3232 ms  (min 5.2961, max 5.3657)
+  S5  top-p 0.9, vocab 1024, batch 1             eager     median     0.2574 ms  (min 0.2334, max 0.4218)
+  S5  top-p 0.9, vocab 1024, batch 1             compiled  median     0.1539 ms  (min 0.1082, max 0.2595)
+  S5  top-p 0.9, vocab 1024, batch 64            eager     median     0.3168 ms  (min 0.2653, max 0.4034)
+  S5  top-p 0.9, vocab 1024, batch 64            compiled  median     0.1519 ms  (min 0.1325, max 0.2304)
+  S6  HF tokenizers BPE, vocab 1024, 3.8 MB      cpu       median  1576.0333 ms  (min 1543.7650, max 1686.8062)
+  S7  16 clients, prompt 64, 64 new tokens       eager     median  5056.4763 tokens/s  (min 4674.4132, max 5538.0323)
+  S7  16 clients, prompt 64, 64 new tokens       compiled  median  7159.6756 tokens/s  (min 6371.3615, max 7796.5814)
+wrote results/torch/cuda.csv
+== cuda: load after 1.14 0.87 1.00

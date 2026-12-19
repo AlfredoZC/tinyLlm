@@ -1,0 +1,87 @@
+[ RUN  ] prefill_then_decode_equals_forward_without_cache
+[  OK  ] prefill_then_decode_equals_forward_without_cache (0.00 s)
+[ RUN  ] prefill_then_decode_equals_forward_with_a_sliding_window
+[  OK  ] prefill_then_decode_equals_forward_with_a_sliding_window (0.00 s)
+[ RUN  ] prefill_of_a_single_token_equals_forward_of_that_token
+[  OK  ] prefill_of_a_single_token_equals_forward_of_that_token (0.00 s)
+[ RUN  ] forward_last_logits_is_the_last_row_of_forward
+[  OK  ] forward_last_logits_is_the_last_row_of_forward (0.00 s)
+[ RUN  ] the_window_changes_only_the_positions_that_reach_beyond_it
+[  OK  ] the_window_changes_only_the_positions_that_reach_beyond_it (0.00 s)
+[ RUN  ] greedy_generation_with_cache_equals_greedy_without_cache
+[  OK  ] greedy_generation_with_cache_equals_greedy_without_cache (0.00 s)
+[ RUN  ] greedy_generation_stops_when_the_context_is_full
+[  OK  ] greedy_generation_stops_when_the_context_is_full (0.00 s)
+[ RUN  ] invalid_inputs_are_rejected
+[  OK  ] invalid_inputs_are_rejected (0.00 s)
+[ RUN  ] a_reset_cache_gives_the_same_prefill_as_a_new_cache
+[  OK  ] a_reset_cache_gives_the_same_prefill_as_a_new_cache (0.00 s)
+[ RUN  ] prefill_ignores_the_convolution_history_left_by_a_previous_request
+[  OK  ] prefill_ignores_the_convolution_history_left_by_a_previous_request (0.00 s)
+[ RUN  ] kv_cache_memory_follows_the_formula
+[  OK  ] kv_cache_memory_follows_the_formula (0.00 s)
+[ RUN  ] parallel_engine_gives_the_same_logits_as_the_sequential_one
+[  OK  ] parallel_engine_gives_the_same_logits_as_the_sequential_one (0.13 s)
+[ RUN  ] parallel_engine_gives_the_same_logits_with_a_sliding_window
+[  OK  ] parallel_engine_gives_the_same_logits_with_a_sliding_window (0.14 s)
+[ RUN  ] sequential_engine_reports_one_thread
+[  OK  ] sequential_engine_reports_one_thread (0.00 s)
+[ RUN  ] a_decode_step_of_the_sequential_engine_allocates_only_the_logits_it_returns
+[  OK  ] a_decode_step_of_the_sequential_engine_allocates_only_the_logits_it_returns (0.00 s)
+[ RUN  ] a_second_prefill_of_the_same_length_allocates_only_the_logits_it_returns
+[  OK  ] a_second_prefill_of_the_same_length_allocates_only_the_logits_it_returns (0.00 s)
+[ RUN  ] matches_pytorch_on_the_small_random_model
+export/tiny_full (d_model 64, 2 layers, 2 heads, context 64, window 0)
+  prompt_len   max_abs_err   max_rel_err   greedy_tokens   match
+           1     1.192e-07     1.192e-07              50   identical
+           2     1.490e-07     1.490e-07              50   identical
+           8     1.192e-07     1.192e-07              50   identical
+          33     1.192e-07     1.192e-07              32   identical
+          64     8.941e-08     8.941e-08               1   identical
+[  OK  ] matches_pytorch_on_the_small_random_model (0.07 s)
+[ RUN  ] matches_pytorch_on_a_random_model_with_spread_out_attention_scores
+export/tiny_peaky (d_model 64, 2 layers, 2 heads, context 64, window 0)
+  prompt_len   max_abs_err   max_rel_err   greedy_tokens   match
+           1     2.623e-06     2.111e-06              50   identical
+           2     4.768e-06     3.397e-06              50   identical
+           8     5.722e-06     4.500e-06              50   identical
+          33     6.795e-06     6.553e-06              32   identical
+          64     1.359e-05     1.103e-05               1   identical
+[  OK  ] matches_pytorch_on_a_random_model_with_spread_out_attention_scores (0.08 s)
+[ RUN  ] matches_pytorch_on_the_small_random_model_with_a_window
+export/tiny_window (d_model 64, 2 layers, 2 heads, context 64, window 16)
+  prompt_len   max_abs_err   max_rel_err   greedy_tokens   match
+           1     3.934e-06     3.397e-06              50   identical
+           8     3.815e-06     3.457e-06              50   identical
+          16     5.245e-06     4.301e-06              49   identical
+          17     8.315e-06     8.315e-06              48   identical
+          40     4.947e-06     4.947e-06              25   identical
+          64     5.484e-06     4.947e-06               1   identical
+[  OK  ] matches_pytorch_on_the_small_random_model_with_a_window (0.09 s)
+[ RUN  ] matches_pytorch_on_an_odd_shaped_random_model
+export/tiny_odd (d_model 48, 3 layers, 3 heads, context 40, window 5)
+  prompt_len   max_abs_err   max_rel_err   greedy_tokens   match
+           1     2.861e-06     1.848e-06              40   identical
+           2     4.530e-06     3.725e-06              39   identical
+           5     3.487e-06     3.487e-06              36   identical
+           6     2.861e-06     2.623e-06              35   identical
+          20     3.874e-06     3.874e-06              21   identical
+          40     3.338e-06     3.338e-06               1   identical
+[  OK  ] matches_pytorch_on_an_odd_shaped_random_model (0.06 s)
+[ RUN  ] matches_pytorch_on_the_trained_model
+export/trained (d_model 256, 6 layers, 4 heads, context 256, window 0)
+  prompt_len   max_abs_err   max_rel_err   greedy_tokens   match
+           1     1.144e-05     4.181e-06              50   identical
+           8     1.526e-05     6.855e-06              50   identical
+          32     1.240e-05     5.454e-06              50   identical
+         128     8.583e-06     3.397e-06              50   identical
+         256     7.153e-06     4.694e-06               1   identical
+[  OK  ] matches_pytorch_on_the_trained_model (4.07 s)
+[ RUN  ] matches_pytorch_on_the_large_windowed_model_with_short_prompts
+export/scale_1024x12_w128 (d_model 1024, 12 layers, 16 heads, context 2048, window 128)
+  prompt_len   max_abs_err   max_rel_err   greedy_tokens   match
+           1     4.274e-06     4.274e-06               4   identical
+           8     3.815e-06     2.652e-06               4   identical
+          32     3.695e-06     2.980e-06               4   identical
+[  OK  ] matches_pytorch_on_the_large_windowed_model_with_short_prompts (19.07 s)
+22 tests, 0 failed

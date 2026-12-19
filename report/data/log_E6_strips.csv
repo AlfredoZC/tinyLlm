@@ -1,0 +1,20 @@
+# Transcribed from docs/decisiones.md, E6 (preliminary). Minimum strip size in tokens (log2), ms to encode the corpus and to train 768 merges.
+threads,log2_strip,encode_ms,train_ms
+4,14,371,1593
+4,16,365,1568
+4,17,376,1630
+4,18,371,1659
+4,19,545,1816
+4,30,630,2416
+8,14,391,2360
+8,16,394,2328
+8,17,390,2295
+8,18,373,1938
+8,19,513,1771
+8,30,611,2362
+16,14,353,3537
+16,16,351,3439
+16,17,357,2756
+16,18,381,1973
+16,19,511,1746
+16,30,622,2302

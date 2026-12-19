@@ -1,0 +1,25 @@
+scenario,case,mode,median,min,max,unit,runs,threads
+S5-greedy,"greedy, vocab 256, batch 1",gpu-naive-kernel,0.0041,0.0039,0.0213,ms,30,1
+S5-greedy,"greedy, vocab 256, batch 1",gpu-naive-e2e,0.0602,0.0525,0.1198,ms,30,1
+S5-greedy,"greedy, vocab 256, batch 4",gpu-naive-kernel,0.0041,0.0039,0.0061,ms,30,1
+S5-greedy,"greedy, vocab 256, batch 4",gpu-naive-e2e,0.0568,0.0508,0.0917,ms,30,1
+S5-greedy,"greedy, vocab 256, batch 16",gpu-naive-kernel,0.0041,0.0039,0.0174,ms,30,1
+S5-greedy,"greedy, vocab 256, batch 16",gpu-naive-e2e,0.0572,0.0527,0.0978,ms,30,1
+S5-greedy,"greedy, vocab 256, batch 64",gpu-naive-kernel,0.0051,0.0041,0.0276,ms,30,1
+S5-greedy,"greedy, vocab 256, batch 64",gpu-naive-e2e,0.0711,0.0618,0.1977,ms,30,1
+S5-greedy,"greedy, vocab 1024, batch 1",gpu-naive-kernel,0.0041,0.0037,0.0061,ms,30,1
+S5-greedy,"greedy, vocab 1024, batch 1",gpu-naive-e2e,0.0559,0.0505,0.1015,ms,30,1
+S5-greedy,"greedy, vocab 1024, batch 4",gpu-naive-kernel,0.0041,0.0040,0.0113,ms,30,1
+S5-greedy,"greedy, vocab 1024, batch 4",gpu-naive-e2e,0.0547,0.0518,0.0961,ms,30,1
+S5-greedy,"greedy, vocab 1024, batch 16",gpu-naive-kernel,0.0041,0.0039,0.0061,ms,30,1
+S5-greedy,"greedy, vocab 1024, batch 16",gpu-naive-e2e,0.0717,0.0590,0.0902,ms,30,1
+S5-greedy,"greedy, vocab 1024, batch 64",gpu-naive-kernel,0.0051,0.0051,0.0171,ms,30,1
+S5-greedy,"greedy, vocab 1024, batch 64",gpu-naive-e2e,0.0923,0.0812,0.1174,ms,30,1
+S5-greedy,"greedy, vocab 4096, batch 1",gpu-naive-kernel,0.0048,0.0041,0.0061,ms,30,1
+S5-greedy,"greedy, vocab 4096, batch 1",gpu-naive-e2e,0.0577,0.0511,0.1792,ms,30,1
+S5-greedy,"greedy, vocab 4096, batch 4",gpu-naive-kernel,0.0044,0.0041,0.0061,ms,30,1
+S5-greedy,"greedy, vocab 4096, batch 4",gpu-naive-e2e,0.0647,0.0592,0.1327,ms,30,1
+S5-greedy,"greedy, vocab 4096, batch 16",gpu-naive-kernel,0.0050,0.0041,0.0072,ms,30,1
+S5-greedy,"greedy, vocab 4096, batch 16",gpu-naive-e2e,0.0913,0.0811,0.1186,ms,30,1
+S5-greedy,"greedy, vocab 4096, batch 64",gpu-naive-kernel,0.0061,0.0051,0.0205,ms,30,1
+S5-greedy,"greedy, vocab 4096, batch 64",gpu-naive-e2e,0.1665,0.1583,0.2164,ms,30,1

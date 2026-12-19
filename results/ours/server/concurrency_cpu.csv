@@ -1,0 +1,13 @@
+scenario,case,mode,median,min,max,unit,runs,threads
+srv-conc,clients=1 throughput,cpu-seq,444.4061,399.6415,450.3780,tokens/s,10,1
+srv-conc,clients=1 latency p50,cpu-seq,73.3306,71.6246,82.3230,ms,10,1
+srv-conc,clients=1 latency p95,cpu-seq,77.9954,75.4060,88.3672,ms,10,1
+srv-conc,clients=1 mean batch,cpu-seq,1.0000,1.0000,1.0000,requests,10,1
+srv-conc,clients=4 throughput,cpu-seq,448.8175,437.7472,453.5457,tokens/s,10,1
+srv-conc,clients=4 latency p50,cpu-seq,285.0376,282.0656,292.2796,ms,10,1
+srv-conc,clients=4 latency p95,cpu-seq,294.1098,292.0058,301.6225,ms,10,1
+srv-conc,clients=4 mean batch,cpu-seq,3.8750,3.8750,4.0000,requests,10,1
+srv-conc,clients=16 throughput,cpu-seq,439.8184,413.2815,444.6166,tokens/s,10,1
+srv-conc,clients=16 latency p50,cpu-seq,1156.9448,1149.7956,1236.7271,ms,10,1
+srv-conc,clients=16 latency p95,cpu-seq,1195.1257,1165.3913,1253.2736,ms,10,1
+srv-conc,clients=16 mean batch,cpu-seq,15.5000,15.5000,15.7460,requests,10,1

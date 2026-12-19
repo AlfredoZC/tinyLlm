@@ -1,0 +1,13 @@
+scenario,case,mode,median,min,max,unit,runs,threads
+tokenizer,"BPE training, 256 merges (vocab 512), 3.9 MB",gpu-opt,78.1211,68.3514,82.1204,ms,10,1
+tokenizer,"BPE training, 256 merges (vocab 512), 3.9 MB",gpu-opt-kernel,54.6816,51.5124,55.5669,ms,10,1
+tokenizer,"BPE training, 512 merges (vocab 768), 3.9 MB",gpu-opt,143.8154,134.3252,165.1681,ms,10,1
+tokenizer,"BPE training, 512 merges (vocab 768), 3.9 MB",gpu-opt-kernel,103.1749,99.7112,113.5963,ms,10,1
+S6,"BPE training, 768 merges (vocab 1024), 3.9 MB",gpu-opt,232.9424,212.0245,241.4436,ms,10,1
+S6,"BPE training, 768 merges (vocab 1024), 3.9 MB",gpu-opt-kernel,160.2890,152.6773,169.0755,ms,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",gpu-opt,80.7602,75.8328,106.1401,ms,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",gpu-opt,48.7966,37.1285,51.9672,MB/s,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",gpu-opt,15884654.0889,12086367.8296,16916801.6984,tokens/s,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",gpu-opt-kernel,51.0487,48.7976,62.7007,ms,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",gpu-opt-kernel,77.1973,62.8513,80.7585,MB/s,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",gpu-opt-kernel,25129899.5557,20459855.5401,26289161.7735,tokens/s,10,1

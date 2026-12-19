@@ -1,0 +1,156 @@
+corpus prefixes (cut at a line break; not in the repository):
+  corpus_0.25MiB.txt 261970 bytes
+  corpus_0.5MiB.txt 524117 bytes
+  corpus_1MiB.txt 1048489 bytes
+  corpus_2MiB.txt 2097095 bytes
+  corpus_full.txt 3940820 bytes
+== cpu_t1_0.25MiB: load before 0.87 0.75 0.36 gpu 0 %, 0 MiB, 2355 MHz
+== cpu_t1_0.25MiB: build-cpumt/bench_tokenizer --runs 10 --warmup 3 --corpus <tmp>/corpus_0.25MiB.txt --threads 1
+threads: 1 (cpu-seq)
+  tokenizer BPE training, 256 merges (vocab 512), 0.3 MB         cpu-seq     median     131.6828 ms  (min 130.1585, max 133.6499, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 0.3 MB         cpu-seq     median     488.6238 ms  (min 444.3805, max 492.6168, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 0.3 MB        cpu-seq     median    1171.3476 ms  (min 1142.2474, max 1244.7812, 10 runs)
+  tokenizer BPE encoding, 0.3 MB, 768 merges                     cpu-seq     median      45.7984 ms  (min 43.8273, max 51.5828, 10 runs)
+  tokenizer BPE encoding, 0.3 MB, 768 merges                     cpu-seq     median       5.7201 MB/s  (min 5.0786, max 5.9773, 10 runs)
+  tokenizer BPE encoding, 0.3 MB, 768 merges                     cpu-seq     median 1832772.2109 tokens/s  (min 1627249.3565, max 1915197.0077, 10 runs)
+== cpu_t1_0.25MiB: load after 0.92 0.77 0.38, 24 s
+== cpu_t4_0.25MiB: load before 0.92 0.77 0.38 gpu 0 %, 0 MiB, 210 MHz
+== cpu_t4_0.25MiB: build-cpumt/bench_tokenizer --runs 10 --warmup 3 --corpus <tmp>/corpus_0.25MiB.txt --threads 4
+threads: 4 (cpu-mt-4)
+  tokenizer BPE training, 256 merges (vocab 512), 0.3 MB         cpu-mt-4    median      83.2837 ms  (min 79.6439, max 88.5471, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 0.3 MB         cpu-mt-4    median     234.7849 ms  (min 231.6774, max 237.8092, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 0.3 MB        cpu-mt-4    median     511.9182 ms  (min 498.9325, max 530.1976, 10 runs)
+  tokenizer BPE encoding, 0.3 MB, 768 merges                     cpu-mt-4    median      45.2681 ms  (min 44.4055, max 47.0452, 10 runs)
+  tokenizer BPE encoding, 0.3 MB, 768 merges                     cpu-mt-4    median       5.7871 MB/s  (min 5.5685, max 5.8995, 10 runs)
+  tokenizer BPE encoding, 0.3 MB, 768 merges                     cpu-mt-4    median 1854242.4660 tokens/s  (min 1784197.6603, max 1890260.7881, 10 runs)
+== cpu_t4_0.25MiB: load after 1.01 0.80 0.39, 13 s
+== cpu_t6_0.25MiB: load before 0.85 0.77 0.38 gpu 0 %, 0 MiB, 2355 MHz
+== cpu_t6_0.25MiB: build-cpumt/bench_tokenizer --runs 10 --warmup 3 --corpus <tmp>/corpus_0.25MiB.txt --threads 6
+threads: 6 (cpu-mt-6)
+  tokenizer BPE training, 256 merges (vocab 512), 0.3 MB         cpu-mt-6    median      90.0701 ms  (min 89.1053, max 95.2114, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 0.3 MB         cpu-mt-6    median     273.9311 ms  (min 271.3870, max 294.0457, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 0.3 MB        cpu-mt-6    median     488.8738 ms  (min 468.8295, max 556.7861, 10 runs)
+  tokenizer BPE encoding, 0.3 MB, 768 merges                     cpu-mt-6    median      44.8221 ms  (min 44.3539, max 46.0434, 10 runs)
+  tokenizer BPE encoding, 0.3 MB, 768 merges                     cpu-mt-6    median       5.8447 MB/s  (min 5.6896, max 5.9064, 10 runs)
+  tokenizer BPE encoding, 0.3 MB, 768 merges                     cpu-mt-6    median 1872692.3283 tokens/s  (min 1823017.3302, max 1892461.0550, 10 runs)
+== cpu_t6_0.25MiB: load after 0.95 0.79 0.40, 13 s
+== cpu_t1_0.5MiB: load before 0.95 0.79 0.40 gpu 0 %, 0 MiB, 210 MHz
+== cpu_t1_0.5MiB: build-cpumt/bench_tokenizer --runs 10 --warmup 3 --corpus <tmp>/corpus_0.5MiB.txt --threads 1
+threads: 1 (cpu-seq)
+  tokenizer BPE training, 256 merges (vocab 512), 0.5 MB         cpu-seq     median     174.3480 ms  (min 173.4738, max 187.7216, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 0.5 MB         cpu-seq     median     530.0236 ms  (min 524.6817, max 554.9427, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 0.5 MB        cpu-seq     median    1257.1094 ms  (min 1243.9827, max 1355.1561, 10 runs)
+  tokenizer BPE encoding, 0.5 MB, 768 merges                     cpu-seq     median      99.7434 ms  (min 97.4005, max 104.2947, 10 runs)
+  tokenizer BPE encoding, 0.5 MB, 768 merges                     cpu-seq     median       5.2547 MB/s  (min 5.0253, max 5.3810, 10 runs)
+  tokenizer BPE encoding, 0.5 MB, 768 merges                     cpu-seq     median 1694778.6325 tokens/s  (min 1620820.6636, max 1735545.2916, 10 runs)
+== cpu_t1_0.5MiB: load after 0.97 0.82 0.42, 28 s
+== cpu_t4_0.5MiB: load before 0.97 0.82 0.42 gpu 0 %, 0 MiB, 2355 MHz
+== cpu_t4_0.5MiB: build-cpumt/bench_tokenizer --runs 10 --warmup 3 --corpus <tmp>/corpus_0.5MiB.txt --threads 4
+threads: 4 (cpu-mt-4)
+  tokenizer BPE training, 256 merges (vocab 512), 0.5 MB         cpu-mt-4    median     129.8552 ms  (min 126.8181, max 131.2834, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 0.5 MB         cpu-mt-4    median     314.3092 ms  (min 307.1188, max 331.1024, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 0.5 MB        cpu-mt-4    median     662.2407 ms  (min 641.4989, max 669.0576, 10 runs)
+  tokenizer BPE encoding, 0.5 MB, 768 merges                     cpu-mt-4    median      83.4269 ms  (min 81.8180, max 94.4638, 10 runs)
+  tokenizer BPE encoding, 0.5 MB, 768 merges                     cpu-mt-4    median       6.2823 MB/s  (min 5.5483, max 6.4059, 10 runs)
+  tokenizer BPE encoding, 0.5 MB, 768 merges                     cpu-mt-4    median 2026240.1109 tokens/s  (min 1789500.2218, max 2066085.7529, 10 runs)
+== cpu_t4_0.5MiB: load after 1.27 0.89 0.45, 17 s
+== cpu_t6_0.5MiB: load before 0.91 0.83 0.44 gpu 0 %, 0 MiB, 2355 MHz
+== cpu_t6_0.5MiB: build-cpumt/bench_tokenizer --runs 10 --warmup 3 --corpus <tmp>/corpus_0.5MiB.txt --threads 6
+threads: 6 (cpu-mt-6)
+  tokenizer BPE training, 256 merges (vocab 512), 0.5 MB         cpu-mt-6    median     141.0710 ms  (min 135.2063, max 149.1415, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 0.5 MB         cpu-mt-6    median     368.9635 ms  (min 348.9539, max 383.4354, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 0.5 MB        cpu-mt-6    median     645.9596 ms  (min 610.0320, max 721.9671, 10 runs)
+  tokenizer BPE encoding, 0.5 MB, 768 merges                     cpu-mt-6    median      82.5034 ms  (min 80.3798, max 83.4801, 10 runs)
+  tokenizer BPE encoding, 0.5 MB, 768 merges                     cpu-mt-6    median       6.3527 MB/s  (min 6.2783, max 6.5205, 10 runs)
+  tokenizer BPE encoding, 0.5 MB, 768 merges                     cpu-mt-6    median 2048922.7129 tokens/s  (min 2024949.7072, max 2103053.0454, 10 runs)
+== cpu_t6_0.5MiB: load after 1.09 0.88 0.46, 18 s
+== cpu_t1_1MiB: load before 0.92 0.85 0.46 gpu 0 %, 0 MiB, 210 MHz
+== cpu_t1_1MiB: build-cpumt/bench_tokenizer --runs 10 --warmup 3 --corpus <tmp>/corpus_1MiB.txt --threads 1
+threads: 1 (cpu-seq)
+  tokenizer BPE training, 256 merges (vocab 512), 1.0 MB         cpu-seq     median     238.1255 ms  (min 230.2424, max 259.6696, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 1.0 MB         cpu-seq     median     672.8095 ms  (min 655.2912, max 685.9631, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 1.0 MB        cpu-seq     median    1502.0345 ms  (min 1486.8575, max 1573.0446, 10 runs)
+  tokenizer BPE encoding, 1.0 MB, 768 merges                     cpu-seq     median     186.9887 ms  (min 185.6288, max 187.9659, 10 runs)
+  tokenizer BPE encoding, 1.0 MB, 768 merges                     cpu-seq     median       5.6072 MB/s  (min 5.5781, max 5.6483, 10 runs)
+  tokenizer BPE encoding, 1.0 MB, 768 merges                     cpu-seq     median 1793472.0503 tokens/s  (min 1784148.0442, max 1806610.8763, 10 runs)
+== cpu_t1_1MiB: load after 0.96 0.87 0.48, 36 s
+== cpu_t4_1MiB: load before 0.96 0.87 0.48 gpu 0 %, 0 MiB, 2355 MHz
+== cpu_t4_1MiB: build-cpumt/bench_tokenizer --runs 10 --warmup 3 --corpus <tmp>/corpus_1MiB.txt --threads 4
+threads: 4 (cpu-mt-4)
+  tokenizer BPE training, 256 merges (vocab 512), 1.0 MB         cpu-mt-4    median     231.8535 ms  (min 221.4849, max 247.9820, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 1.0 MB         cpu-mt-4    median     481.0650 ms  (min 467.7212, max 500.3247, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 1.0 MB        cpu-mt-4    median     884.3255 ms  (min 872.8675, max 945.3108, 10 runs)
+  tokenizer BPE encoding, 1.0 MB, 768 merges                     cpu-mt-4    median     176.2354 ms  (min 172.7080, max 182.7913, 10 runs)
+  tokenizer BPE encoding, 1.0 MB, 768 merges                     cpu-mt-4    median       5.9494 MB/s  (min 5.7360, max 6.0709, 10 runs)
+  tokenizer BPE encoding, 1.0 MB, 768 merges                     cpu-mt-4    median 1902903.5679 tokens/s  (min 1834655.4515, max 1941768.9344, 10 runs)
+== cpu_t4_1MiB: load after 1.17 0.92 0.51, 25 s
+== cpu_t6_1MiB: load before 0.99 0.89 0.50 gpu 0 %, 0 MiB, 2355 MHz
+== cpu_t6_1MiB: build-cpumt/bench_tokenizer --runs 10 --warmup 3 --corpus <tmp>/corpus_1MiB.txt --threads 6
+threads: 6 (cpu-mt-6)
+  tokenizer BPE training, 256 merges (vocab 512), 1.0 MB         cpu-mt-6    median     231.0657 ms  (min 226.5284, max 241.8444, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 1.0 MB         cpu-mt-6    median     495.6261 ms  (min 491.7417, max 541.9236, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 1.0 MB        cpu-mt-6    median     898.4297 ms  (min 883.4166, max 918.3795, 10 runs)
+  tokenizer BPE encoding, 1.0 MB, 768 merges                     cpu-mt-6    median     174.7866 ms  (min 172.4767, max 181.0353, 10 runs)
+  tokenizer BPE encoding, 1.0 MB, 768 merges                     cpu-mt-6    median       5.9987 MB/s  (min 5.7916, max 6.0790, 10 runs)
+  tokenizer BPE encoding, 1.0 MB, 768 merges                     cpu-mt-6    median 1918677.0627 tokens/s  (min 1852450.4254, max 1944372.4492, 10 runs)
+== cpu_t6_1MiB: load after 1.06 0.92 0.52, 25 s
+== cpu_t1_2MiB: load before 0.90 0.89 0.52 gpu 0 %, 0 MiB, 2355 MHz
+== cpu_t1_2MiB: build-cpumt/bench_tokenizer --runs 10 --warmup 3 --corpus <tmp>/corpus_2MiB.txt --threads 1
+threads: 1 (cpu-seq)
+  tokenizer BPE training, 256 merges (vocab 512), 2.1 MB         cpu-seq     median     450.8726 ms  (min 443.6787, max 460.2193, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 2.1 MB         cpu-seq     median     922.3565 ms  (min 903.4482, max 937.7809, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 2.1 MB        cpu-seq     median    2117.1047 ms  (min 2088.4517, max 2137.5722, 10 runs)
+  tokenizer BPE encoding, 2.1 MB, 768 merges                     cpu-seq     median     378.7194 ms  (min 375.5645, max 382.6476, 10 runs)
+  tokenizer BPE encoding, 2.1 MB, 768 merges                     cpu-seq     median       5.5373 MB/s  (min 5.4805, max 5.5838, 10 runs)
+  tokenizer BPE encoding, 2.1 MB, 768 merges                     cpu-seq     median 1793752.9081 tokens/s  (min 1775338.6015, max 1808821.0972, 10 runs)
+== cpu_t1_2MiB: load after 0.96 0.91 0.55, 53 s
+== cpu_t4_2MiB: load before 0.96 0.91 0.55 gpu 0 %, 0 MiB, 465 MHz
+== cpu_t4_2MiB: build-cpumt/bench_tokenizer --runs 10 --warmup 3 --corpus <tmp>/corpus_2MiB.txt --threads 4
+threads: 4 (cpu-mt-4)
+  tokenizer BPE training, 256 merges (vocab 512), 2.1 MB         cpu-mt-4    median     260.7740 ms  (min 259.0337, max 276.8212, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 2.1 MB         cpu-mt-4    median     616.3901 ms  (min 607.0453, max 640.6551, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 2.1 MB        cpu-mt-4    median    1306.7494 ms  (min 1294.0590, max 1386.4107, 10 runs)
+  tokenizer BPE encoding, 2.1 MB, 768 merges                     cpu-mt-4    median     307.6677 ms  (min 303.8587, max 313.9572, 10 runs)
+  tokenizer BPE encoding, 2.1 MB, 768 merges                     cpu-mt-4    median       6.8161 MB/s  (min 6.6796, max 6.9015, 10 runs)
+  tokenizer BPE encoding, 2.1 MB, 768 merges                     cpu-mt-4    median 2207995.7412 tokens/s  (min 2163762.8312, max 2235673.7286, 10 runs)
+== cpu_t4_2MiB: load after 1.20 0.97 0.58, 34 s
+== cpu_t6_2MiB: load before 0.86 0.91 0.57 gpu 0 %, 0 MiB, 2355 MHz
+== cpu_t6_2MiB: build-cpumt/bench_tokenizer --runs 10 --warmup 3 --corpus <tmp>/corpus_2MiB.txt --threads 6
+threads: 6 (cpu-mt-6)
+  tokenizer BPE training, 256 merges (vocab 512), 2.1 MB         cpu-mt-6    median     266.9209 ms  (min 263.7991, max 296.3136, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 2.1 MB         cpu-mt-6    median     606.7299 ms  (min 599.0113, max 676.1986, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 2.1 MB        cpu-mt-6    median    1288.5176 ms  (min 1227.5782, max 1365.2992, 10 runs)
+  tokenizer BPE encoding, 2.1 MB, 768 merges                     cpu-mt-6    median     302.5662 ms  (min 295.4094, max 330.0423, 10 runs)
+  tokenizer BPE encoding, 2.1 MB, 768 merges                     cpu-mt-6    median       6.9310 MB/s  (min 6.3540, max 7.0989, 10 runs)
+  tokenizer BPE encoding, 2.1 MB, 768 merges                     cpu-mt-6    median 2245223.9910 tokens/s  (min 2058308.8895, max 2299618.4083, 10 runs)
+== cpu_t6_2MiB: load after 1.37 1.03 0.62, 34 s
+== cpu_t1_full: load before 0.98 0.96 0.60 gpu 0 %, 0 MiB, 210 MHz
+== cpu_t1_full: build-cpumt/bench_tokenizer --runs 10 --warmup 3 --corpus <tmp>/corpus_full.txt --threads 1
+threads: 1 (cpu-seq)
+  tokenizer BPE training, 256 merges (vocab 512), 3.9 MB         cpu-seq     median     701.4509 ms  (min 695.1233, max 711.6959, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 3.9 MB         cpu-seq     median    1374.4119 ms  (min 1356.3475, max 1394.9238, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 3.9 MB        cpu-seq     median    3084.2926 ms  (min 3012.6870, max 3152.3631, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     cpu-seq     median     729.6330 ms  (min 715.4222, max 737.8081, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     cpu-seq     median       5.4011 MB/s  (min 5.3413, max 5.5084, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     cpu-seq     median 1758209.9422 tokens/s  (min 1738728.5157, max 1793134.2427, 10 runs)
+== cpu_t1_full: load after 1.02 0.98 0.65, 82 s
+== cpu_t4_full: load before 0.86 0.95 0.64 gpu 0 %, 0 MiB, 2355 MHz
+== cpu_t4_full: build-cpumt/bench_tokenizer --runs 10 --warmup 3 --corpus <tmp>/corpus_full.txt --threads 4
+threads: 4 (cpu-mt-4)
+  tokenizer BPE training, 256 merges (vocab 512), 3.9 MB         cpu-mt-4    median     370.7250 ms  (min 365.5592, max 382.0714, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 3.9 MB         cpu-mt-4    median     785.2910 ms  (min 749.6021, max 850.6735, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 3.9 MB        cpu-mt-4    median    1675.8227 ms  (min 1634.6737, max 1754.8654, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     cpu-mt-4    median     392.6247 ms  (min 387.4109, max 400.7288, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     cpu-mt-4    median      10.0371 MB/s  (min 9.8341, max 10.1722, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     cpu-mt-4    median 3267364.5123 tokens/s  (min 3201287.4943, max 3311336.6726, 10 runs)
+== cpu_t4_full: load after 1.98 1.24 0.75, 43 s
+== cpu_t6_full: load before 0.86 1.04 0.71 gpu 0 %, 0 MiB, 2355 MHz
+== cpu_t6_full: build-cpumt/bench_tokenizer --runs 10 --warmup 3 --corpus <tmp>/corpus_full.txt --threads 6
+threads: 6 (cpu-mt-6)
+  tokenizer BPE training, 256 merges (vocab 512), 3.9 MB         cpu-mt-6    median     408.8746 ms  (min 396.0983, max 504.7829, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 3.9 MB         cpu-mt-6    median     876.1117 ms  (min 852.2454, max 970.1238, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 3.9 MB        cpu-mt-6    median    1823.8321 ms  (min 1702.6739, max 2168.0778, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     cpu-mt-6    median     377.8134 ms  (min 368.0598, max 469.4738, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     cpu-mt-6    median      10.4306 MB/s  (min 8.3941, max 10.7070, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     cpu-mt-6    median 3395454.0092 tokens/s  (min 2732523.2791, max 3485433.9106, 10 runs)
+== cpu_t6_full: load after 2.30 1.40 0.85, 48 s

@@ -1,0 +1,12 @@
+P77 check: unembed and linear 1024->4096 GPU kernel medians (ms), --ops linear,unembed --runs 10 --warmup 3
+old = benchmark of commit 6e070f5 (GPU and CPU rows alternate per case); new = working tree (GPU pass first)
+load before: 0.97 0.32 0.11
+old --cpu 1: linear rows 1, in 1024, out 4096 0.0594; linear rows 4, in 1024, out 4096 0.0624; linear rows 16, in 1024, out 4096 0.2252; linear rows 128, in 1024, out 4096 1.5406; linear rows 512, in 1024, out 4096 6.1000; unembed rows 1, in 256 0.0502; unembed rows 16, in 256 0.1853; unembed rows 128, in 256 1.0199; unembed rows 1, in 1024 0.0210; unembed rows 16, in 1024 0.0773; unembed rows 128, in 1024 0.4383
+   SM clock samples every 200 ms: n=79, min 210 MHz, median 2400 MHz, max 2595 MHz, below 1000 MHz: 16
+old --cpu 0: linear rows 1, in 1024, out 4096 0.0530; linear rows 4, in 1024, out 4096 0.0573; linear rows 16, in 1024, out 4096 0.2068; linear rows 128, in 1024, out 4096 1.5415; linear rows 512, in 1024, out 4096 6.1008; unembed rows 1, in 256 0.0080; unembed rows 16, in 256 0.0205; unembed rows 128, in 256 0.1044; unembed rows 1, in 1024 0.0184; unembed rows 16, in 1024 0.0714; unembed rows 128, in 1024 0.3993
+   SM clock samples every 200 ms: n=16, min 2355 MHz, median 2595 MHz, max 2595 MHz, below 1000 MHz: 0
+new --cpu 1: linear rows 1, in 1024, out 4096 0.0532; linear rows 4, in 1024, out 4096 0.0592; linear rows 16, in 1024, out 4096 0.2051; linear rows 128, in 1024, out 4096 1.5493; linear rows 512, in 1024, out 4096 6.1356; unembed rows 1, in 256 0.0082; unembed rows 16, in 256 0.0215; unembed rows 128, in 256 0.1044; unembed rows 1, in 1024 0.0210; unembed rows 16, in 1024 0.0706; unembed rows 128, in 1024 0.3994
+   SM clock samples every 200 ms: n=78, min 210 MHz, median 405 MHz, max 2595 MHz, below 1000 MHz: 44
+new --cpu 0: linear rows 1, in 1024, out 4096 0.0543; linear rows 4, in 1024, out 4096 0.0588; linear rows 16, in 1024, out 4096 0.2042; linear rows 128, in 1024, out 4096 1.5406; linear rows 512, in 1024, out 4096 6.1000; unembed rows 1, in 256 0.0082; unembed rows 16, in 256 0.0206; unembed rows 128, in 256 0.1043; unembed rows 1, in 1024 0.0193; unembed rows 16, in 1024 0.0706; unembed rows 128, in 1024 0.3992
+   SM clock samples every 200 ms: n=16, min 210 MHz, median 2595 MHz, max 2595 MHz, below 1000 MHz: 1
+load after: 0.99 0.41 0.15

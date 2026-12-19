@@ -1,0 +1,16 @@
+== concurrency_cpu: load before 2.49 2.84 4.20
+
+concurrency (max batch 16, 32 tokens per request)
+  srv-conc clients=1 throughput                                 cpu-seq     median     444.4061 tokens/s  (min 399.6415, max 450.3780, 10 runs)
+  srv-conc clients=1 latency p50                                cpu-seq     median      73.3306 ms  (min 71.6246, max 82.3230, 10 runs)
+  srv-conc clients=1 latency p95                                cpu-seq     median      77.9954 ms  (min 75.4060, max 88.3672, 10 runs)
+  srv-conc clients=1 mean batch                                 cpu-seq     median       1.0000 requests  (min 1.0000, max 1.0000, 10 runs)
+  srv-conc clients=4 throughput                                 cpu-seq     median     448.8175 tokens/s  (min 437.7472, max 453.5457, 10 runs)
+  srv-conc clients=4 latency p50                                cpu-seq     median     285.0376 ms  (min 282.0656, max 292.2796, 10 runs)
+  srv-conc clients=4 latency p95                                cpu-seq     median     294.1098 ms  (min 292.0058, max 301.6225, 10 runs)
+  srv-conc clients=4 mean batch                                 cpu-seq     median       3.8750 requests  (min 3.8750, max 4.0000, 10 runs)
+  srv-conc clients=16 throughput                                cpu-seq     median     439.8184 tokens/s  (min 413.2815, max 444.6166, 10 runs)
+  srv-conc clients=16 latency p50                               cpu-seq     median    1156.9448 ms  (min 1149.7956, max 1236.7271, 10 runs)
+  srv-conc clients=16 latency p95                               cpu-seq     median    1195.1257 ms  (min 1165.3913, max 1253.2736, 10 runs)
+  srv-conc clients=16 mean batch                                cpu-seq     median      15.5000 requests  (min 15.5000, max 15.7460, 10 runs)
+== concurrency_cpu: load after 1.75 2.60 4.05

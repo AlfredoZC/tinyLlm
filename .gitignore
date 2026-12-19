@@ -1,9 +1,13 @@
 build*/
 data/*.bin
 data/corpus.txt
+data/tokenizer/
 export/
 run*/
 *.nsys-rep
 *.ncu-rep
 __pycache__/
 .ipynb_checkpoints/
+scratch*/
+results/profiles/raw/
+report/.browser-profile/

@@ -1,0 +1,13 @@
+Greedy samples from the trained model (1500 steps, validation loss 3.65), 60 new tokens each.
+Generated with PyTorch (reference/model.py generate_greedy) on 2026-12-15. " / " marks a newline.
+
+[En el principio] (7 tokens) -> En el principio; y el principio se puso en el sepulcro, y el sebo que se apartó de ellos. / Y el segundo día, el segundo Pedro fué Pedro: Pedro fué Pedro: Pedro fué
+
+[Y dijo Jehová] (3 tokens) -> Y dijo Jehová: ¿Qué es el pueblo? Y dijo David: Ve á mi señor: Ve y ve á mi señor: Ve y ve á mi señor el rey, y á mi señor el rey á mi señor. / Y dijo David: Ve á mi señor
+
+[Bienaventurados los] (10 tokens) -> Bienaventurados lostarán á Baal-peor. / Y aconteció que, como se levantó de allá á Baal-peor. / Y aconteció que, como se levantó de allí, se levantó la espada de Babilonia,
+
+Observations:
+- Greedy decoding falls into loops ("Pedro fué Pedro", "á mi señor"): it always takes the most likely token.
+- "Bienaventurados los" without a trailing space continues as "lostarán": the tokenizer learned "los " (with the
+  space) as a frequent token, so a prompt ending in "los" is split in a way the model rarely saw.

@@ -1,0 +1,15 @@
+== engine_trained: load before 2.29 4.06 3.75
+threads: 12 (cpu-mt-12)
+model trained: vocab 1024, d_model 256, 6 layers, 4 heads, context 256, window 0, 5077504 parameters
+  prefill trained: prompt 32                                   cpu-mt-12   median      14.0180 ms to first token  (min 13.1337, max 14.7045, 10 runs)
+  prefill trained: prompt 128                                  cpu-mt-12   median      42.3641 ms to first token  (min 40.5925, max 43.8657, 10 runs)
+  prefill trained: prompt 256                                  cpu-mt-12   median      78.8979 ms to first token  (min 78.1625, max 107.7121, 10 runs)
+  decode trained: batch 1, context 32                         cpu-mt-12   median       2.0420 ms/token  (min 1.9040, max 2.4661, 10 runs)
+  decode trained: batch 1, context 128                        cpu-mt-12   median       2.0450 ms/token  (min 1.9528, max 2.1161, 10 runs)
+  decode trained: batch 1, context 256                        cpu-mt-12   median       2.2262 ms/token  (min 2.0301, max 2.4827, 10 runs)
+  S1   batch 1, context 32                                  cpu-mt-12   median       1.9556 ms/token  (min 1.8936, max 2.3105, 10 runs)
+  S1   batch 1, context 256                                 cpu-mt-12   median       2.1645 ms/token  (min 2.0692, max 2.2972, 10 runs)
+  decode-nokv trained: batch 1, context 32                         cpu-mt-12-nokv median      12.3792 ms/token  (min 12.0400, max 12.8829, 10 runs)
+  decode-nokv trained: batch 1, context 128                        cpu-mt-12-nokv median      41.5206 ms/token  (min 40.7058, max 42.0720, 10 runs)
+  decode-nokv trained: batch 1, context 256                        cpu-mt-12-nokv median      81.0372 ms/token  (min 80.3533, max 83.0729, 10 runs)
+== engine_trained: load after 2.29 4.06 3.75

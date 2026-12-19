@@ -1,0 +1,9 @@
+== tokenizer: load before 1.00 1.00 2.97
+threads: 1 (cpu-seq)
+  tokenizer BPE training, 256 merges (vocab 512), 3.9 MB         cpu-seq     median     711.9761 ms  (min 681.4416, max 754.4858, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 3.9 MB         cpu-seq     median    1325.5121 ms  (min 1294.6177, max 1343.9820, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 3.9 MB        cpu-seq     median    2919.6277 ms  (min 2840.4249, max 3007.8389, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     cpu-seq     median     731.8559 ms  (min 720.4253, max 747.1447, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     cpu-seq     median       5.3847 MB/s  (min 5.2745, max 5.4701, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     cpu-seq     median 1752869.7103 tokens/s  (min 1717000.7570, max 1780681.5960, 10 runs)
+== tokenizer: load after 1.00 1.00 2.81

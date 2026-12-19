@@ -1,0 +1,32 @@
+{
+  "vocab_size": 1024,
+  "d_model": 256,
+  "n_layers": 6,
+  "n_heads": 4,
+  "context": 256,
+  "conv_width": 4,
+  "window": 0,
+  "train_args": {
+    "data": "data",
+    "out": "run_steps1500",
+    "vocab_size": 1024,
+    "d_model": 256,
+    "layers": 6,
+    "heads": 4,
+    "context": 256,
+    "conv_width": 4,
+    "window": 0,
+    "steps": 1500,
+    "batch": 32,
+    "lr": 0.001,
+    "min_lr": 0.0001,
+    "warmup": 100,
+    "weight_decay": 0.1,
+    "eval_every": 250,
+    "eval_batches": 20,
+    "amp": false,
+    "seed": 1337,
+    "resume": false,
+    "device": "cuda"
+  }
+}

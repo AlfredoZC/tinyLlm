@@ -1,0 +1,4 @@
+== sampling: load before 1.00 1.00 2.81
+  S5   top-p 0.9, vocab 1024, batch 1                       cpu-seq     median       0.0232 ms  (min 0.0216, max 0.0284, 30 runs)
+  S5   top-p 0.9, vocab 1024, batch 64                      cpu-seq     median       2.7091 ms  (min 2.5845, max 3.0352, 30 runs)
+== sampling: load after 1.00 1.00 2.81

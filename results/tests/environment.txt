@@ -1,0 +1,9 @@
+# ./run_all_tests.sh --tsan (2026-12-19): tsan.log
+date: 2026-12-19T02:45:09-04:00
+cpu: 13th Gen Intel(R) Core(TM) i7-13620H
+logical cpus: 16
+os: Linux 6.6.87.2-microsoft-standard-WSL2
+compiler: c++ (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+builds: build/ (RelWithDebInfo, USE_CUDA=OFF) and build-tsan/ (RelWithDebInfo, ENABLE_TSAN=ON)
+commit: eec17bf (with uncommitted changes)
+TINYLLM_TSAN_SKIP: default (test_gpu_)

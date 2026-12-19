@@ -1,0 +1,21 @@
+== cpu_threads_8: load before 2.16 2.49 1.74
+device cpu, threads 8, torch 2.11.0+cu128
+  S1  batch 1, context 32                        eager     median     1.5911 ms/token  (min 1.3616, max 2.3929)
+  S1  batch 1, context 256                       eager     median     1.8190 ms/token  (min 1.6388, max 2.3857)
+  S2  batch 1, context 2048                      eager     median    18.7839 ms/token  (min 17.6971, max 21.1809)
+  S2  batch 16, context 2048                     eager     median    98.7426 ms/token  (min 85.9641, max 111.0541)
+  S3  prompt 32                                  eager     median    44.6404 ms to first token  (min 41.4922, max 49.4443)
+  S3  prompt 128                                 eager     median   124.1402 ms to first token  (min 115.6685, max 150.8051)
+  S3  prompt 512                                 eager     median   442.4485 ms to first token  (min 420.2317, max 460.5480)
+  S3  prompt 2048                                eager     median  2130.8343 ms to first token  (min 2093.6248, max 2157.3988)
+  S4  N 512, full causal                         eager     median     2.8964 ms  (min 2.4338, max 3.6737)
+  S4  N 512, window 128                          eager     median     3.4376 ms  (min 2.6978, max 5.2450)
+  S4  N 1024, full causal                        eager     median     8.1466 ms  (min 8.0600, max 9.1892)
+  S4  N 1024, window 128                         eager     median    11.2906 ms  (min 10.1070, max 17.8578)
+  S4  N 2048, full causal                        eager     median    27.9073 ms  (min 23.9019, max 29.5798)
+  S4  N 2048, window 128                         eager     median    42.6649 ms  (min 38.0712, max 44.1212)
+  S5  top-p 0.9, vocab 1024, batch 1             eager     median     0.0614 ms  (min 0.0497, max 0.1294)
+  S5  top-p 0.9, vocab 1024, batch 64            eager     median     2.5326 ms  (min 2.4295, max 2.6627)
+  S7  16 clients, prompt 64, 64 new tokens       eager     median  3778.6096 tokens/s  (min 3617.2163, max 3943.1138)
+wrote results/torch/cpu_threads_8.csv
+== cpu_threads_8: load after 6.08 3.76 2.27

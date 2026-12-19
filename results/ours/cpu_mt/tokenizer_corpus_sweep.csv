@@ -1,0 +1,91 @@
+scenario,case,mode,median,min,max,unit,runs,threads
+tokenizer,"BPE training, 256 merges (vocab 512), 0.3 MB",cpu-seq,131.6828,130.1585,133.6499,ms,10,1
+tokenizer,"BPE training, 512 merges (vocab 768), 0.3 MB",cpu-seq,488.6238,444.3805,492.6168,ms,10,1
+S6,"BPE training, 768 merges (vocab 1024), 0.3 MB",cpu-seq,1171.3476,1142.2474,1244.7812,ms,10,1
+tokenizer,"BPE encoding, 0.3 MB, 768 merges",cpu-seq,45.7984,43.8273,51.5828,ms,10,1
+tokenizer,"BPE encoding, 0.3 MB, 768 merges",cpu-seq,5.7201,5.0786,5.9773,MB/s,10,1
+tokenizer,"BPE encoding, 0.3 MB, 768 merges",cpu-seq,1832772.2109,1627249.3565,1915197.0077,tokens/s,10,1
+tokenizer,"BPE training, 256 merges (vocab 512), 0.3 MB",cpu-mt-4,83.2837,79.6439,88.5471,ms,10,4
+tokenizer,"BPE training, 512 merges (vocab 768), 0.3 MB",cpu-mt-4,234.7849,231.6774,237.8092,ms,10,4
+S6,"BPE training, 768 merges (vocab 1024), 0.3 MB",cpu-mt-4,511.9182,498.9325,530.1976,ms,10,4
+tokenizer,"BPE encoding, 0.3 MB, 768 merges",cpu-mt-4,45.2681,44.4055,47.0452,ms,10,4
+tokenizer,"BPE encoding, 0.3 MB, 768 merges",cpu-mt-4,5.7871,5.5685,5.8995,MB/s,10,4
+tokenizer,"BPE encoding, 0.3 MB, 768 merges",cpu-mt-4,1854242.4660,1784197.6603,1890260.7881,tokens/s,10,4
+tokenizer,"BPE training, 256 merges (vocab 512), 0.3 MB",cpu-mt-6,90.0701,89.1053,95.2114,ms,10,6
+tokenizer,"BPE training, 512 merges (vocab 768), 0.3 MB",cpu-mt-6,273.9311,271.3870,294.0457,ms,10,6
+S6,"BPE training, 768 merges (vocab 1024), 0.3 MB",cpu-mt-6,488.8738,468.8295,556.7861,ms,10,6
+tokenizer,"BPE encoding, 0.3 MB, 768 merges",cpu-mt-6,44.8221,44.3539,46.0434,ms,10,6
+tokenizer,"BPE encoding, 0.3 MB, 768 merges",cpu-mt-6,5.8447,5.6896,5.9064,MB/s,10,6
+tokenizer,"BPE encoding, 0.3 MB, 768 merges",cpu-mt-6,1872692.3283,1823017.3302,1892461.0550,tokens/s,10,6
+tokenizer,"BPE training, 256 merges (vocab 512), 0.5 MB",cpu-seq,174.3480,173.4738,187.7216,ms,10,1
+tokenizer,"BPE training, 512 merges (vocab 768), 0.5 MB",cpu-seq,530.0236,524.6817,554.9427,ms,10,1
+S6,"BPE training, 768 merges (vocab 1024), 0.5 MB",cpu-seq,1257.1094,1243.9827,1355.1561,ms,10,1
+tokenizer,"BPE encoding, 0.5 MB, 768 merges",cpu-seq,99.7434,97.4005,104.2947,ms,10,1
+tokenizer,"BPE encoding, 0.5 MB, 768 merges",cpu-seq,5.2547,5.0253,5.3810,MB/s,10,1
+tokenizer,"BPE encoding, 0.5 MB, 768 merges",cpu-seq,1694778.6325,1620820.6636,1735545.2916,tokens/s,10,1
+tokenizer,"BPE training, 256 merges (vocab 512), 0.5 MB",cpu-mt-4,129.8552,126.8181,131.2834,ms,10,4
+tokenizer,"BPE training, 512 merges (vocab 768), 0.5 MB",cpu-mt-4,314.3092,307.1188,331.1024,ms,10,4
+S6,"BPE training, 768 merges (vocab 1024), 0.5 MB",cpu-mt-4,662.2407,641.4989,669.0576,ms,10,4
+tokenizer,"BPE encoding, 0.5 MB, 768 merges",cpu-mt-4,83.4269,81.8180,94.4638,ms,10,4
+tokenizer,"BPE encoding, 0.5 MB, 768 merges",cpu-mt-4,6.2823,5.5483,6.4059,MB/s,10,4
+tokenizer,"BPE encoding, 0.5 MB, 768 merges",cpu-mt-4,2026240.1109,1789500.2218,2066085.7529,tokens/s,10,4
+tokenizer,"BPE training, 256 merges (vocab 512), 0.5 MB",cpu-mt-6,141.0710,135.2063,149.1415,ms,10,6
+tokenizer,"BPE training, 512 merges (vocab 768), 0.5 MB",cpu-mt-6,368.9635,348.9539,383.4354,ms,10,6
+S6,"BPE training, 768 merges (vocab 1024), 0.5 MB",cpu-mt-6,645.9596,610.0320,721.9671,ms,10,6
+tokenizer,"BPE encoding, 0.5 MB, 768 merges",cpu-mt-6,82.5034,80.3798,83.4801,ms,10,6
+tokenizer,"BPE encoding, 0.5 MB, 768 merges",cpu-mt-6,6.3527,6.2783,6.5205,MB/s,10,6
+tokenizer,"BPE encoding, 0.5 MB, 768 merges",cpu-mt-6,2048922.7129,2024949.7072,2103053.0454,tokens/s,10,6
+tokenizer,"BPE training, 256 merges (vocab 512), 1.0 MB",cpu-seq,238.1255,230.2424,259.6696,ms,10,1
+tokenizer,"BPE training, 512 merges (vocab 768), 1.0 MB",cpu-seq,672.8095,655.2912,685.9631,ms,10,1
+S6,"BPE training, 768 merges (vocab 1024), 1.0 MB",cpu-seq,1502.0345,1486.8575,1573.0446,ms,10,1
+tokenizer,"BPE encoding, 1.0 MB, 768 merges",cpu-seq,186.9887,185.6288,187.9659,ms,10,1
+tokenizer,"BPE encoding, 1.0 MB, 768 merges",cpu-seq,5.6072,5.5781,5.6483,MB/s,10,1
+tokenizer,"BPE encoding, 1.0 MB, 768 merges",cpu-seq,1793472.0503,1784148.0442,1806610.8763,tokens/s,10,1
+tokenizer,"BPE training, 256 merges (vocab 512), 1.0 MB",cpu-mt-4,231.8535,221.4849,247.9820,ms,10,4
+tokenizer,"BPE training, 512 merges (vocab 768), 1.0 MB",cpu-mt-4,481.0650,467.7212,500.3247,ms,10,4
+S6,"BPE training, 768 merges (vocab 1024), 1.0 MB",cpu-mt-4,884.3255,872.8675,945.3108,ms,10,4
+tokenizer,"BPE encoding, 1.0 MB, 768 merges",cpu-mt-4,176.2354,172.7080,182.7913,ms,10,4
+tokenizer,"BPE encoding, 1.0 MB, 768 merges",cpu-mt-4,5.9494,5.7360,6.0709,MB/s,10,4
+tokenizer,"BPE encoding, 1.0 MB, 768 merges",cpu-mt-4,1902903.5679,1834655.4515,1941768.9344,tokens/s,10,4
+tokenizer,"BPE training, 256 merges (vocab 512), 1.0 MB",cpu-mt-6,231.0657,226.5284,241.8444,ms,10,6
+tokenizer,"BPE training, 512 merges (vocab 768), 1.0 MB",cpu-mt-6,495.6261,491.7417,541.9236,ms,10,6
+S6,"BPE training, 768 merges (vocab 1024), 1.0 MB",cpu-mt-6,898.4297,883.4166,918.3795,ms,10,6
+tokenizer,"BPE encoding, 1.0 MB, 768 merges",cpu-mt-6,174.7866,172.4767,181.0353,ms,10,6
+tokenizer,"BPE encoding, 1.0 MB, 768 merges",cpu-mt-6,5.9987,5.7916,6.0790,MB/s,10,6
+tokenizer,"BPE encoding, 1.0 MB, 768 merges",cpu-mt-6,1918677.0627,1852450.4254,1944372.4492,tokens/s,10,6
+tokenizer,"BPE training, 256 merges (vocab 512), 2.1 MB",cpu-seq,450.8726,443.6787,460.2193,ms,10,1
+tokenizer,"BPE training, 512 merges (vocab 768), 2.1 MB",cpu-seq,922.3565,903.4482,937.7809,ms,10,1
+S6,"BPE training, 768 merges (vocab 1024), 2.1 MB",cpu-seq,2117.1047,2088.4517,2137.5722,ms,10,1
+tokenizer,"BPE encoding, 2.1 MB, 768 merges",cpu-seq,378.7194,375.5645,382.6476,ms,10,1
+tokenizer,"BPE encoding, 2.1 MB, 768 merges",cpu-seq,5.5373,5.4805,5.5838,MB/s,10,1
+tokenizer,"BPE encoding, 2.1 MB, 768 merges",cpu-seq,1793752.9081,1775338.6015,1808821.0972,tokens/s,10,1
+tokenizer,"BPE training, 256 merges (vocab 512), 2.1 MB",cpu-mt-4,260.7740,259.0337,276.8212,ms,10,4
+tokenizer,"BPE training, 512 merges (vocab 768), 2.1 MB",cpu-mt-4,616.3901,607.0453,640.6551,ms,10,4
+S6,"BPE training, 768 merges (vocab 1024), 2.1 MB",cpu-mt-4,1306.7494,1294.0590,1386.4107,ms,10,4
+tokenizer,"BPE encoding, 2.1 MB, 768 merges",cpu-mt-4,307.6677,303.8587,313.9572,ms,10,4
+tokenizer,"BPE encoding, 2.1 MB, 768 merges",cpu-mt-4,6.8161,6.6796,6.9015,MB/s,10,4
+tokenizer,"BPE encoding, 2.1 MB, 768 merges",cpu-mt-4,2207995.7412,2163762.8312,2235673.7286,tokens/s,10,4
+tokenizer,"BPE training, 256 merges (vocab 512), 2.1 MB",cpu-mt-6,266.9209,263.7991,296.3136,ms,10,6
+tokenizer,"BPE training, 512 merges (vocab 768), 2.1 MB",cpu-mt-6,606.7299,599.0113,676.1986,ms,10,6
+S6,"BPE training, 768 merges (vocab 1024), 2.1 MB",cpu-mt-6,1288.5176,1227.5782,1365.2992,ms,10,6
+tokenizer,"BPE encoding, 2.1 MB, 768 merges",cpu-mt-6,302.5662,295.4094,330.0423,ms,10,6
+tokenizer,"BPE encoding, 2.1 MB, 768 merges",cpu-mt-6,6.9310,6.3540,7.0989,MB/s,10,6
+tokenizer,"BPE encoding, 2.1 MB, 768 merges",cpu-mt-6,2245223.9910,2058308.8895,2299618.4083,tokens/s,10,6
+tokenizer,"BPE training, 256 merges (vocab 512), 3.9 MB",cpu-seq,701.4509,695.1233,711.6959,ms,10,1
+tokenizer,"BPE training, 512 merges (vocab 768), 3.9 MB",cpu-seq,1374.4119,1356.3475,1394.9238,ms,10,1
+S6,"BPE training, 768 merges (vocab 1024), 3.9 MB",cpu-seq,3084.2926,3012.6870,3152.3631,ms,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-seq,729.6330,715.4222,737.8081,ms,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-seq,5.4011,5.3413,5.5084,MB/s,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-seq,1758209.9422,1738728.5157,1793134.2427,tokens/s,10,1
+tokenizer,"BPE training, 256 merges (vocab 512), 3.9 MB",cpu-mt-4,370.7250,365.5592,382.0714,ms,10,4
+tokenizer,"BPE training, 512 merges (vocab 768), 3.9 MB",cpu-mt-4,785.2910,749.6021,850.6735,ms,10,4
+S6,"BPE training, 768 merges (vocab 1024), 3.9 MB",cpu-mt-4,1675.8227,1634.6737,1754.8654,ms,10,4
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-mt-4,392.6247,387.4109,400.7288,ms,10,4
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-mt-4,10.0371,9.8341,10.1722,MB/s,10,4
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-mt-4,3267364.5123,3201287.4943,3311336.6726,tokens/s,10,4
+tokenizer,"BPE training, 256 merges (vocab 512), 3.9 MB",cpu-mt-6,408.8746,396.0983,504.7829,ms,10,6
+tokenizer,"BPE training, 512 merges (vocab 768), 3.9 MB",cpu-mt-6,876.1117,852.2454,970.1238,ms,10,6
+S6,"BPE training, 768 merges (vocab 1024), 3.9 MB",cpu-mt-6,1823.8321,1702.6739,2168.0778,ms,10,6
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-mt-6,377.8134,368.0598,469.4738,ms,10,6
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-mt-6,10.4306,8.3941,10.7070,MB/s,10,6
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-mt-6,3395454.0092,2732523.2791,3485433.9106,tokens/s,10,6

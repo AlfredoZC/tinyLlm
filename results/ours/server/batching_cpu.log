@@ -1,0 +1,16 @@
+== batching_cpu: load before 1.75 2.60 4.05
+
+batching (clients = max batch, 32 tokens per request)
+  srv-batch max-batch=1 throughput                               cpu-seq     median     444.5368 tokens/s  (min 429.8645, max 446.0620, 10 runs)
+  srv-batch max-batch=1 mean batch                               cpu-seq     median       1.0000 requests  (min 1.0000, max 1.0000, 10 runs)
+  srv-batch max-batch=1 KV cache memory                          cpu-seq     median       3.0000 MiB  (min 3.0000, max 3.0000, 1 runs)
+  srv-batch max-batch=4 throughput                               cpu-seq     median     446.7220 tokens/s  (min 441.5719, max 454.3125, 10 runs)
+  srv-batch max-batch=4 mean batch                               cpu-seq     median       3.9058 requests  (min 3.8750, max 4.0000, 10 runs)
+  srv-batch max-batch=4 KV cache memory                          cpu-seq     median      12.0000 MiB  (min 12.0000, max 12.0000, 1 runs)
+  srv-batch max-batch=16 throughput                              cpu-seq     median     448.2832 tokens/s  (min 420.8795, max 451.7876, 10 runs)
+  srv-batch max-batch=16 mean batch                              cpu-seq     median      15.5000 requests  (min 15.5000, max 15.7460, 10 runs)
+  srv-batch max-batch=16 KV cache memory                         cpu-seq     median      48.0000 MiB  (min 48.0000, max 48.0000, 1 runs)
+  srv-batch max-batch=64 throughput                              cpu-seq     median     445.7336 tokens/s  (min 437.9546, max 448.8375, 10 runs)
+  srv-batch max-batch=64 mean batch                              cpu-seq     median      62.9841 requests  (min 62.0000, max 62.9841, 10 runs)
+  srv-batch max-batch=64 KV cache memory                         cpu-seq     median     192.0000 MiB  (min 192.0000, max 192.0000, 1 runs)
+== batching_cpu: load after 1.05 1.91 3.55

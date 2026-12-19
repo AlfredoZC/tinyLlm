@@ -1,0 +1,7 @@
+# Transcribed from docs/decisiones.md, E12 (preliminary). Top-p 0.9, vocabulary 1024, ms per call.
+batch,cpu_seq,cpu_mt_8,gpu_opt_e2e
+1,0.0318,0.0614,0.113
+4,0.1494,0.0820,0.131
+16,0.6313,0.2136,0.142
+64,2.5668,0.6728,0.164
+256,10.40,2.241,0.422

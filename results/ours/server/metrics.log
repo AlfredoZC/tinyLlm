@@ -1,0 +1,13 @@
+== metrics: load before 1.00 2.33 4.15
+
+metrics update cost
+  srv-metrics 1 threads, 2 counters, wall time per update over all threads atomic-seq_cst median       7.9053 ns/update  (min 7.3457, max 8.7640, 10 runs)
+  srv-metrics 4 threads, 2 counters, wall time per update over all threads atomic-seq_cst median      19.3863 ns/update  (min 16.5981, max 27.3411, 10 runs)
+  srv-metrics 16 threads, 2 counters, wall time per update over all threads atomic-seq_cst median      26.2062 ns/update  (min 24.4234, max 28.4124, 10 runs)
+  srv-metrics 1 threads, 2 counters, wall time per update over all threads atomic-relaxed median       7.3687 ns/update  (min 7.2403, max 7.6490, 10 runs)
+  srv-metrics 4 threads, 2 counters, wall time per update over all threads atomic-relaxed median      26.4966 ns/update  (min 24.6896, max 30.2516, 10 runs)
+  srv-metrics 16 threads, 2 counters, wall time per update over all threads atomic-relaxed median      31.0016 ns/update  (min 30.6483, max 31.5787, 10 runs)
+  srv-metrics 1 threads, 2 counters, wall time per update over all threads mutex       median      11.0044 ns/update  (min 10.4950, max 11.4934, 10 runs)
+  srv-metrics 4 threads, 2 counters, wall time per update over all threads mutex       median      36.0754 ns/update  (min 34.2232, max 37.0624, 10 runs)
+  srv-metrics 16 threads, 2 counters, wall time per update over all threads mutex       median      56.2579 ns/update  (min 52.6265, max 63.3755, 10 runs)
+== metrics: load after 5.73 3.37 4.44

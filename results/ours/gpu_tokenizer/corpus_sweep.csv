@@ -1,0 +1,151 @@
+scenario,case,mode,median,min,max,unit,runs,threads
+tokenizer,"BPE training, 256 merges (vocab 512), 0.3 MB",gpu-naive,44.7358,40.1931,59.2524,ms,10,1
+tokenizer,"BPE training, 256 merges (vocab 512), 0.3 MB",gpu-naive-kernel,21.8510,20.1146,32.6208,ms,10,1
+tokenizer,"BPE training, 512 merges (vocab 768), 0.3 MB",gpu-naive,118.2061,75.6334,134.3259,ms,10,1
+tokenizer,"BPE training, 512 merges (vocab 768), 0.3 MB",gpu-naive-kernel,59.5857,39.9291,68.6839,ms,10,1
+S6,"BPE training, 768 merges (vocab 1024), 0.3 MB",gpu-naive,157.1758,130.4913,183.5382,ms,10,1
+S6,"BPE training, 768 merges (vocab 1024), 0.3 MB",gpu-naive-kernel,85.6008,73.1740,95.9276,ms,10,1
+tokenizer,"BPE encoding, 0.3 MB, 768 merges",gpu-naive,66.5895,56.4163,89.8262,ms,10,1
+tokenizer,"BPE encoding, 0.3 MB, 768 merges",gpu-naive,3.9341,2.9164,4.6435,MB/s,10,1
+tokenizer,"BPE encoding, 0.3 MB, 768 merges",gpu-naive,1260528.4282,934448.5115,1487831.3096,tokens/s,10,1
+tokenizer,"BPE encoding, 0.3 MB, 768 merges",gpu-naive-kernel,34.1117,28.9924,46.2325,ms,10,1
+tokenizer,"BPE encoding, 0.3 MB, 768 merges",gpu-naive-kernel,7.6798,5.6664,9.0358,MB/s,10,1
+tokenizer,"BPE encoding, 0.3 MB, 768 merges",gpu-naive-kernel,2460680.9337,1815560.9181,2895167.7319,tokens/s,10,1
+tokenizer,"BPE training, 256 merges (vocab 512), 0.3 MB",gpu-opt,45.8412,39.5516,62.0764,ms,10,1
+tokenizer,"BPE training, 256 merges (vocab 512), 0.3 MB",gpu-opt-kernel,25.2710,21.6720,34.2511,ms,10,1
+tokenizer,"BPE training, 512 merges (vocab 768), 0.3 MB",gpu-opt,88.9977,74.5364,109.3550,ms,10,1
+tokenizer,"BPE training, 512 merges (vocab 768), 0.3 MB",gpu-opt-kernel,44.7208,39.1319,54.3753,ms,10,1
+S6,"BPE training, 768 merges (vocab 1024), 0.3 MB",gpu-opt,125.5036,114.8894,167.9909,ms,10,1
+S6,"BPE training, 768 merges (vocab 1024), 0.3 MB",gpu-opt-kernel,69.7679,64.1965,85.5780,ms,10,1
+tokenizer,"BPE encoding, 0.3 MB, 768 merges",gpu-opt,59.9755,45.2037,83.3978,ms,10,1
+tokenizer,"BPE encoding, 0.3 MB, 768 merges",gpu-opt,4.3679,3.1412,5.7953,MB/s,10,1
+tokenizer,"BPE encoding, 0.3 MB, 768 merges",gpu-opt,1399537.6314,1006477.1839,1856882.6573,tokens/s,10,1
+tokenizer,"BPE encoding, 0.3 MB, 768 merges",gpu-opt-kernel,26.2558,20.3090,31.8185,ms,10,1
+tokenizer,"BPE encoding, 0.3 MB, 768 merges",gpu-opt-kernel,9.9776,8.2333,12.8992,MB/s,10,1
+tokenizer,"BPE encoding, 0.3 MB, 768 merges",gpu-opt-kernel,3196936.5976,2638028.0358,4133046.0912,tokens/s,10,1
+tokenizer,"BPE training, 256 merges (vocab 512), 0.3 MB",hf-bytelevel-regex,248.947,243.701,250.015,ms,3,1
+tokenizer,"BPE training, 512 merges (vocab 768), 0.3 MB",hf-bytelevel-regex,389.594,377.155,412.988,ms,3,1
+S6,"BPE training, 768 merges (vocab 1024), 0.3 MB",hf-bytelevel-regex,537.928,532.04,539.45,ms,3,1
+tokenizer,"BPE encoding, 0.3 MB, 768 merges",hf-bytelevel-regex,69.6561,67.7315,71.5539,ms,10,1
+tokenizer,"BPE encoding, 0.3 MB, 768 merges",hf-bytelevel-regex,3.7609,3.66116,3.86777,MB/s,10,1
+tokenizer,"BPE encoding, 0.3 MB, 768 merges",hf-bytelevel-regex,1.24258e+06,1.20962e+06,1.27788e+06,tokens/s,10,1
+tokenizer,"BPE training, 256 merges (vocab 512), 0.5 MB",gpu-naive,60.2263,49.3282,74.2113,ms,10,1
+tokenizer,"BPE training, 256 merges (vocab 512), 0.5 MB",gpu-naive-kernel,33.0805,25.1424,42.6676,ms,10,1
+tokenizer,"BPE training, 512 merges (vocab 768), 0.5 MB",gpu-naive,126.0955,98.2266,140.8743,ms,10,1
+tokenizer,"BPE training, 512 merges (vocab 768), 0.5 MB",gpu-naive-kernel,62.9560,54.6898,70.4951,ms,10,1
+S6,"BPE training, 768 merges (vocab 1024), 0.5 MB",gpu-naive,171.0677,151.5052,183.0271,ms,10,1
+S6,"BPE training, 768 merges (vocab 1024), 0.5 MB",gpu-naive-kernel,90.3539,82.4956,93.1362,ms,10,1
+tokenizer,"BPE encoding, 0.5 MB, 768 merges",gpu-naive,70.3376,63.8047,79.1752,ms,10,1
+tokenizer,"BPE encoding, 0.5 MB, 768 merges",gpu-naive,7.4515,6.6197,8.2144,MB/s,10,1
+tokenizer,"BPE encoding, 0.5 MB, 768 merges",gpu-naive,2403310.1569,2135050.3225,2649380.7982,tokens/s,10,1
+tokenizer,"BPE encoding, 0.5 MB, 768 merges",gpu-naive-kernel,35.8316,33.4251,38.0872,ms,10,1
+tokenizer,"BPE encoding, 0.5 MB, 768 merges",gpu-naive-kernel,14.6272,13.7610,15.6803,MB/s,10,1
+tokenizer,"BPE encoding, 0.5 MB, 768 merges",gpu-naive-kernel,4717711.4901,4438311.5113,5057364.0492,tokens/s,10,1
+tokenizer,"BPE training, 256 merges (vocab 512), 0.5 MB",gpu-opt,62.0831,56.8913,65.9652,ms,10,1
+tokenizer,"BPE training, 256 merges (vocab 512), 0.5 MB",gpu-opt-kernel,28.0128,25.9706,32.5719,ms,10,1
+tokenizer,"BPE training, 512 merges (vocab 768), 0.5 MB",gpu-opt,99.2124,84.9640,123.7436,ms,10,1
+tokenizer,"BPE training, 512 merges (vocab 768), 0.5 MB",gpu-opt-kernel,49.0756,41.7853,59.5075,ms,10,1
+S6,"BPE training, 768 merges (vocab 1024), 0.5 MB",gpu-opt,134.3043,129.9650,163.5931,ms,10,1
+S6,"BPE training, 768 merges (vocab 1024), 0.5 MB",gpu-opt-kernel,71.3124,69.7018,83.4447,ms,10,1
+tokenizer,"BPE encoding, 0.5 MB, 768 merges",gpu-opt,75.0275,52.3428,84.5121,ms,10,1
+tokenizer,"BPE encoding, 0.5 MB, 768 merges",gpu-opt,6.9857,6.2017,10.0132,MB/s,10,1
+tokenizer,"BPE encoding, 0.5 MB, 768 merges",gpu-opt,2253081.7233,2000223.0924,3229538.9204,tokens/s,10,1
+tokenizer,"BPE encoding, 0.5 MB, 768 merges",gpu-opt-kernel,33.8506,25.1934,39.1803,ms,10,1
+tokenizer,"BPE encoding, 0.5 MB, 768 merges",gpu-opt-kernel,15.4832,13.3771,20.8038,MB/s,10,1
+tokenizer,"BPE encoding, 0.5 MB, 768 merges",gpu-opt-kernel,4993797.4462,4314494.5240,6709819.2762,tokens/s,10,1
+tokenizer,"BPE training, 256 merges (vocab 512), 0.5 MB",hf-bytelevel-regex,317.184,298.468,335.864,ms,3,1
+tokenizer,"BPE training, 512 merges (vocab 768), 0.5 MB",hf-bytelevel-regex,473.45,448.527,480.94,ms,3,1
+S6,"BPE training, 768 merges (vocab 1024), 0.5 MB",hf-bytelevel-regex,537.131,527.074,570.111,ms,3,1
+tokenizer,"BPE encoding, 0.5 MB, 768 merges",hf-bytelevel-regex,139.796,136.576,146.991,ms,10,1
+tokenizer,"BPE encoding, 0.5 MB, 768 merges",hf-bytelevel-regex,3.74915,3.56564,3.83756,MB/s,10,1
+tokenizer,"BPE encoding, 0.5 MB, 768 merges",hf-bytelevel-regex,1.25589e+06,1.19442e+06,1.28551e+06,tokens/s,10,1
+tokenizer,"BPE training, 256 merges (vocab 512), 1.0 MB",gpu-naive,68.6958,55.4607,73.9684,ms,10,1
+tokenizer,"BPE training, 256 merges (vocab 512), 1.0 MB",gpu-naive-kernel,41.0047,34.1725,43.2622,ms,10,1
+tokenizer,"BPE training, 512 merges (vocab 768), 1.0 MB",gpu-naive,126.7170,100.7470,139.2338,ms,10,1
+tokenizer,"BPE training, 512 merges (vocab 768), 1.0 MB",gpu-naive-kernel,70.6736,59.4791,78.9356,ms,10,1
+S6,"BPE training, 768 merges (vocab 1024), 1.0 MB",gpu-naive,196.1419,180.2518,206.6628,ms,10,1
+S6,"BPE training, 768 merges (vocab 1024), 1.0 MB",gpu-naive-kernel,114.7380,105.7585,119.1979,ms,10,1
+tokenizer,"BPE encoding, 1.0 MB, 768 merges",gpu-naive,87.4429,67.6276,100.5837,ms,10,1
+tokenizer,"BPE encoding, 1.0 MB, 768 merges",gpu-naive,11.9906,10.4240,15.5039,MB/s,10,1
+tokenizer,"BPE encoding, 1.0 MB, 768 merges",gpu-naive,3835177.5170,3334129.2543,4958908.3366,tokens/s,10,1
+tokenizer,"BPE encoding, 1.0 MB, 768 merges",gpu-naive-kernel,47.3389,39.1178,54.3560,ms,10,1
+tokenizer,"BPE encoding, 1.0 MB, 768 merges",gpu-naive-kernel,22.1486,19.2893,26.8034,MB/s,10,1
+tokenizer,"BPE encoding, 1.0 MB, 768 merges",gpu-naive-kernel,7084219.1430,6169677.6646,8573048.4200,tokens/s,10,1
+tokenizer,"BPE training, 256 merges (vocab 512), 1.0 MB",gpu-opt,63.3589,42.7662,68.7063,ms,10,1
+tokenizer,"BPE training, 256 merges (vocab 512), 1.0 MB",gpu-opt-kernel,35.7672,25.8717,37.2055,ms,10,1
+tokenizer,"BPE training, 512 merges (vocab 768), 1.0 MB",gpu-opt,107.7682,94.1547,123.4860,ms,10,1
+tokenizer,"BPE training, 512 merges (vocab 768), 1.0 MB",gpu-opt-kernel,59.5366,52.9925,67.1805,ms,10,1
+S6,"BPE training, 768 merges (vocab 1024), 1.0 MB",gpu-opt,171.6385,149.1143,189.1531,ms,10,1
+S6,"BPE training, 768 merges (vocab 1024), 1.0 MB",gpu-opt-kernel,98.5814,89.4019,109.0225,ms,10,1
+tokenizer,"BPE encoding, 1.0 MB, 768 merges",gpu-opt,66.0812,61.3395,83.2153,ms,10,1
+tokenizer,"BPE encoding, 1.0 MB, 768 merges",gpu-opt,15.8667,12.5997,17.0932,MB/s,10,1
+tokenizer,"BPE encoding, 1.0 MB, 768 merges",gpu-opt,5074954.1225,4030017.5677,5467263.7396,tokens/s,10,1
+tokenizer,"BPE encoding, 1.0 MB, 768 merges",gpu-opt-kernel,31.8823,29.8495,42.9177,ms,10,1
+tokenizer,"BPE encoding, 1.0 MB, 768 merges",gpu-opt-kernel,32.8862,24.4302,35.1258,MB/s,10,1
+tokenizer,"BPE encoding, 1.0 MB, 768 merges",gpu-opt-kernel,10518656.3584,7813997.0467,11234994.0599,tokens/s,10,1
+tokenizer,"BPE training, 256 merges (vocab 512), 1.0 MB",hf-bytelevel-regex,479.793,436.719,517.252,ms,3,1
+tokenizer,"BPE training, 512 merges (vocab 768), 1.0 MB",hf-bytelevel-regex,649.333,591.677,662.869,ms,3,1
+S6,"BPE training, 768 merges (vocab 1024), 1.0 MB",hf-bytelevel-regex,753.426,715.925,793.114,ms,3,1
+tokenizer,"BPE encoding, 1.0 MB, 768 merges",hf-bytelevel-regex,328.837,315.346,348.641,ms,10,1
+tokenizer,"BPE encoding, 1.0 MB, 768 merges",hf-bytelevel-regex,3.18848,3.00736,3.32489,MB/s,10,1
+tokenizer,"BPE encoding, 1.0 MB, 768 merges",hf-bytelevel-regex,1.07824e+06,1.01699e+06,1.12437e+06,tokens/s,10,1
+tokenizer,"BPE training, 256 merges (vocab 512), 2.1 MB",gpu-naive,76.5787,68.9621,93.0022,ms,10,1
+tokenizer,"BPE training, 256 merges (vocab 512), 2.1 MB",gpu-naive-kernel,54.3039,50.4780,62.0144,ms,10,1
+tokenizer,"BPE training, 512 merges (vocab 768), 2.1 MB",gpu-naive,132.0543,121.8798,165.6753,ms,10,1
+tokenizer,"BPE training, 512 merges (vocab 768), 2.1 MB",gpu-naive-kernel,87.9850,83.9281,97.5104,ms,10,1
+S6,"BPE training, 768 merges (vocab 1024), 2.1 MB",gpu-naive,219.2960,192.1290,251.9435,ms,10,1
+S6,"BPE training, 768 merges (vocab 1024), 2.1 MB",gpu-naive-kernel,139.2948,127.5302,156.2602,ms,10,1
+tokenizer,"BPE encoding, 2.1 MB, 768 merges",gpu-naive,108.0341,88.8834,119.4628,ms,10,1
+tokenizer,"BPE encoding, 2.1 MB, 768 merges",gpu-naive,19.4114,17.5544,23.5938,MB/s,10,1
+tokenizer,"BPE encoding, 2.1 MB, 768 merges",gpu-naive,6288097.7500,5686532.9446,7642924.2324,tokens/s,10,1
+tokenizer,"BPE encoding, 2.1 MB, 768 merges",gpu-naive-kernel,64.5896,55.4311,68.2272,ms,10,1
+tokenizer,"BPE encoding, 2.1 MB, 768 merges",gpu-naive-kernel,32.4680,30.7369,37.8325,MB/s,10,1
+tokenizer,"BPE encoding, 2.1 MB, 768 merges",gpu-naive-kernel,10517614.2217,9956869.3932,12255382.6742,tokens/s,10,1
+tokenizer,"BPE training, 256 merges (vocab 512), 2.1 MB",gpu-opt,67.8935,53.6953,81.4291,ms,10,1
+tokenizer,"BPE training, 256 merges (vocab 512), 2.1 MB",gpu-opt-kernel,38.9657,34.2614,45.5453,ms,10,1
+tokenizer,"BPE training, 512 merges (vocab 768), 2.1 MB",gpu-opt,130.6142,105.9264,150.2592,ms,10,1
+tokenizer,"BPE training, 512 merges (vocab 768), 2.1 MB",gpu-opt-kernel,76.8373,68.4136,85.8153,ms,10,1
+S6,"BPE training, 768 merges (vocab 1024), 2.1 MB",gpu-opt,211.6737,175.7041,227.4702,ms,10,1
+S6,"BPE training, 768 merges (vocab 1024), 2.1 MB",gpu-opt-kernel,122.7726,105.7432,131.2514,ms,10,1
+tokenizer,"BPE encoding, 2.1 MB, 768 merges",gpu-opt,91.6219,71.9953,110.4489,ms,10,1
+tokenizer,"BPE encoding, 2.1 MB, 768 merges",gpu-opt,22.8886,18.9870,29.1282,MB/s,10,1
+tokenizer,"BPE encoding, 2.1 MB, 768 merges",gpu-opt,7414483.2270,6150616.8992,9435744.3518,tokens/s,10,1
+tokenizer,"BPE encoding, 2.1 MB, 768 merges",gpu-opt-kernel,43.7002,35.7700,52.1758,ms,10,1
+tokenizer,"BPE encoding, 2.1 MB, 768 merges",gpu-opt-kernel,47.9882,40.1929,58.6272,MB/s,10,1
+tokenizer,"BPE encoding, 2.1 MB, 768 merges",gpu-opt-kernel,15545217.7240,13019999.5766,18991576.6255,tokens/s,10,1
+tokenizer,"BPE training, 256 merges (vocab 512), 2.1 MB",hf-bytelevel-regex,736.956,646.555,763.109,ms,3,1
+tokenizer,"BPE training, 512 merges (vocab 768), 2.1 MB",hf-bytelevel-regex,926.018,848.899,963.265,ms,3,1
+S6,"BPE training, 768 merges (vocab 1024), 2.1 MB",hf-bytelevel-regex,1054.03,1051.18,1109.71,ms,3,1
+tokenizer,"BPE encoding, 2.1 MB, 768 merges",hf-bytelevel-regex,757.894,710.779,784.754,ms,10,1
+tokenizer,"BPE encoding, 2.1 MB, 768 merges",hf-bytelevel-regex,2.767,2.6723,2.95042,MB/s,10,1
+tokenizer,"BPE encoding, 2.1 MB, 768 merges",hf-bytelevel-regex,967394,934283,1.03152e+06,tokens/s,10,1
+tokenizer,"BPE training, 256 merges (vocab 512), 3.9 MB",gpu-naive,122.8846,111.6150,132.5486,ms,10,1
+tokenizer,"BPE training, 256 merges (vocab 512), 3.9 MB",gpu-naive-kernel,89.3694,85.4940,94.3900,ms,10,1
+tokenizer,"BPE training, 512 merges (vocab 768), 3.9 MB",gpu-naive,222.2818,199.4151,230.9136,ms,10,1
+tokenizer,"BPE training, 512 merges (vocab 768), 3.9 MB",gpu-naive-kernel,153.4586,144.4234,155.8712,ms,10,1
+S6,"BPE training, 768 merges (vocab 1024), 3.9 MB",gpu-naive,279.5629,264.3673,320.7278,ms,10,1
+S6,"BPE training, 768 merges (vocab 1024), 3.9 MB",gpu-naive-kernel,217.3684,210.7003,227.5319,ms,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",gpu-naive,132.8600,111.0541,154.5416,ms,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",gpu-naive,29.6614,25.5001,35.4856,MB/s,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",gpu-naive,9655634.1338,8300987.7295,11551554.9443,tokens/s,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",gpu-naive-kernel,95.2988,87.0407,102.7867,ms,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",gpu-naive-kernel,41.3523,38.3398,45.2756,MB/s,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",gpu-naive-kernel,13461323.7482,12480682.3062,14738489.1671,tokens/s,10,1
+tokenizer,"BPE training, 256 merges (vocab 512), 3.9 MB",gpu-opt,84.2934,70.1908,96.0032,ms,10,1
+tokenizer,"BPE training, 256 merges (vocab 512), 3.9 MB",gpu-opt-kernel,56.7640,51.9506,61.7062,ms,10,1
+tokenizer,"BPE training, 512 merges (vocab 768), 3.9 MB",gpu-opt,167.5310,137.5546,176.8976,ms,10,1
+tokenizer,"BPE training, 512 merges (vocab 768), 3.9 MB",gpu-opt-kernel,113.0277,102.3243,116.9838,ms,10,1
+S6,"BPE training, 768 merges (vocab 1024), 3.9 MB",gpu-opt,234.3769,218.9346,242.6342,ms,10,1
+S6,"BPE training, 768 merges (vocab 1024), 3.9 MB",gpu-opt-kernel,163.0484,155.8244,168.1542,ms,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",gpu-opt,95.1471,78.4702,113.3178,ms,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",gpu-opt,41.4182,34.7767,50.2206,MB/s,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",gpu-opt,13482780.1764,11320801.6713,16348209.6475,tokens/s,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",gpu-opt-kernel,57.4048,49.4561,66.0474,ms,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",gpu-opt-kernel,68.6496,59.6665,79.6833,MB/s,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",gpu-opt-kernel,22347380.8272,19423143.9279,25939144.6683,tokens/s,10,1
+tokenizer,"BPE training, 256 merges (vocab 512), 3.9 MB",hf-bytelevel-regex,1240.94,1118.73,1318.07,ms,3,1
+tokenizer,"BPE training, 512 merges (vocab 768), 3.9 MB",hf-bytelevel-regex,1342.91,1305.06,1374.19,ms,3,1
+S6,"BPE training, 768 merges (vocab 1024), 3.9 MB",hf-bytelevel-regex,1482.15,1471.39,1535.07,ms,3,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",hf-bytelevel-regex,1572.71,1464.33,1748.89,ms,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",hf-bytelevel-regex,2.50575,2.25332,2.69121,MB/s,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",hf-bytelevel-regex,885436,796237,950970,tokens/s,10,1

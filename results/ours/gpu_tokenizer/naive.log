@@ -1,0 +1,15 @@
+== naive: load before 1.03 1.87 3.51
+device: gpu (gpu-naive)
+  tokenizer BPE training, 256 merges (vocab 512), 3.9 MB         gpu-naive   median     112.8399 ms  (min 100.6954, max 119.3930, 10 runs)
+  tokenizer BPE training, 256 merges (vocab 512), 3.9 MB         gpu-naive-kernel median      86.6369 ms  (min 83.9250, max 92.3589, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 3.9 MB         gpu-naive   median     194.3243 ms  (min 177.0243, max 209.8826, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 3.9 MB         gpu-naive-kernel median     146.6931 ms  (min 139.9995, max 157.7116, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 3.9 MB        gpu-naive   median     280.7312 ms  (min 259.1354, max 297.6138, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 3.9 MB        gpu-naive-kernel median     214.4221 ms  (min 205.4968, max 221.4744, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     gpu-naive   median     132.8271 ms  (min 118.2754, max 139.5783, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     gpu-naive   median      29.6688 MB/s  (min 28.2338, max 33.3190, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     gpu-naive   median 9658032.5395 tokens/s  (min 9190886.5610, max 10846280.3001, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     gpu-naive-kernel median      94.7216 ms  (min 88.8416, max 97.3211, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     gpu-naive-kernel median      41.6043 MB/s  (min 40.4930, max 44.3578, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     gpu-naive-kernel median 13543356.8805 tokens/s  (min 13181599.2362, max 14439716.7223, 10 runs)
+== naive: load after 1.03 1.84 3.48

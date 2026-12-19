@@ -1,0 +1,55 @@
+== scale_512x6_cuda: load before 0.16 0.03 0.01 gpu 0 %, 0 MiB, 2355 MHz
+== scale_512x6_cuda: reference/bench_torch.py --scale export/scale_512x6/model.pt --device cuda --only S2,S3 --runs 10 --warmup 3 (every median: 10 runs after 3 warm-up); PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True TORCHINDUCTOR_COMPILE_THREADS=1
+~/venvs/tinyllm/lib/python3.12/site-packages/torch/_inductor/compile_fx.py:322: UserWarning: TensorFloat32 tensor cores for float32 matrix multiplication available but not enabled. Consider setting `torch.set_float32_matmul_precision('high')` for better performance.
+  warnings.warn(
+W1219 01:45:16.821000 409 torch/_inductor/utils.py:1731] [0/0] Not enough SMs to use max_autotune_gemm mode
+W1219 01:45:20.789000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1219 01:45:31.058000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1219 01:45:32.802000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (12 instances)
+W1219 01:45:43.695000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (18 instances). Found from : 
+W1219 01:45:43.695000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]    File "<repo>/reference/bench_torch.py", line 124, in <lambda>
+W1219 01:45:43.695000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     for mode, fn in variants(lambda: model.prefill(prompt, cache), args):
+W1219 01:45:43.695000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]   File "~/venvs/tinyllm/lib/python3.12/site-packages/torch/utils/_contextlib.py", line 124, in decorate_context
+W1219 01:45:43.695000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     return func(*args, **kwargs)
+W1219 01:45:43.695000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]   File "<repo>/reference/model.py", line 167, in prefill
+W1219 01:45:43.695000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     cache["conv"][layer].copy_(history)
+W1219 01:45:43.695000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] 
+W1219 01:45:58.780000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (18 instances). Found from : 
+W1219 01:45:58.780000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]    File "<repo>/reference/bench_torch.py", line 124, in <lambda>
+W1219 01:45:58.780000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     for mode, fn in variants(lambda: model.prefill(prompt, cache), args):
+W1219 01:45:58.780000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]   File "~/venvs/tinyllm/lib/python3.12/site-packages/torch/utils/_contextlib.py", line 124, in decorate_context
+W1219 01:45:58.780000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     return func(*args, **kwargs)
+W1219 01:45:58.780000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]   File "<repo>/reference/model.py", line 167, in prefill
+W1219 01:45:58.780000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     cache["conv"][layer].copy_(history)
+W1219 01:45:58.780000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] 
+W1219 01:46:00.501000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (18 instances). Found from : 
+W1219 01:46:00.501000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]    File "<repo>/reference/bench_torch.py", line 124, in <lambda>
+W1219 01:46:00.501000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     for mode, fn in variants(lambda: model.prefill(prompt, cache), args):
+W1219 01:46:00.501000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]   File "~/venvs/tinyllm/lib/python3.12/site-packages/torch/utils/_contextlib.py", line 124, in decorate_context
+W1219 01:46:00.501000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     return func(*args, **kwargs)
+W1219 01:46:00.501000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]   File "<repo>/reference/model.py", line 167, in prefill
+W1219 01:46:00.501000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     cache["conv"][layer].copy_(history)
+W1219 01:46:00.501000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] 
+W1219 01:46:11.679000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] skipping cudagraphs due to mutated inputs (18 instances). Found from : 
+W1219 01:46:11.679000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]    File "<repo>/reference/bench_torch.py", line 124, in <lambda>
+W1219 01:46:11.679000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     for mode, fn in variants(lambda: model.prefill(prompt, cache), args):
+W1219 01:46:11.679000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]   File "~/venvs/tinyllm/lib/python3.12/site-packages/torch/utils/_contextlib.py", line 124, in decorate_context
+W1219 01:46:11.679000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     return func(*args, **kwargs)
+W1219 01:46:11.679000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]   File "<repo>/reference/model.py", line 167, in prefill
+W1219 01:46:11.679000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs]     cache["conv"][layer].copy_(history)
+W1219 01:46:11.679000 409 torch/_inductor/cudagraph_utils.py:207] [__cudagraphs] 
+device cuda, threads 8, torch 2.11.0+cu128, NVIDIA GeForce RTX 4050 Laptop GPU
+  S2  batch 1, context 2048                      eager     median     3.5626 ms/token  (min 3.4138, max 4.1693)
+  S2  batch 1, context 2048                      compiled  median     2.8916 ms/token  (min 2.7628, max 3.3930)
+  S2  batch 16, context 2048                     eager     median    11.3430 ms/token  (min 10.8272, max 13.3812)
+  S2  batch 16, context 2048                     compiled  median    10.3423 ms/token  (min 9.9420, max 11.1843)
+  S3  prompt 32                                  eager     median     2.8880 ms to first token  (min 2.8292, max 3.8893)
+  S3  prompt 32                                  compiled  median     1.7557 ms to first token  (min 1.6630, max 2.0105)
+  S3  prompt 128                                 eager     median     2.9930 ms to first token  (min 2.6719, max 4.1941)
+  S3  prompt 128                                 compiled  median     1.9906 ms to first token  (min 1.9323, max 2.2347)
+  S3  prompt 512                                 eager     median     4.7715 ms to first token  (min 4.7304, max 5.1249)
+  S3  prompt 512                                 compiled  median     5.1705 ms to first token  (min 5.0580, max 5.4607)
+  S3  prompt 2048                                eager     median    29.5205 ms to first token  (min 29.2016, max 29.8144)
+  S3  prompt 2048                                compiled  median    28.6389 ms to first token  (min 28.4969, max 28.8156)
+wrote /tmp/scale_512x6_cuda.raw.csv
+== scale_512x6_cuda: load after 0.74 0.24 0.09

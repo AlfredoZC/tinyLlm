@@ -1,0 +1,31 @@
+== load before 0.77 1.14 1.30 gpu 57 %
+corpus: data/corpus.txt, 3940820 bytes
+device: gpu (optimized kernels)
+merges learned: 768 of 768 requested
+training time: 399 ms
+  gpu phases: upload 7.9 ms, count 89.1 ms, best pair 8.4 ms, merge 49.5 ms, download 1.0 ms
+encoding time: 75 ms (round trip decode(encode(corpus)) == corpus: ok)
+tokens: 1282848 total, 1154564 train, 128284 validation
+bytes per token: 3.0719
+first 20 merges (token = left + right):
+   256:  101 +   32 -> "e" + " " = "e "
+   257:  115 +   32 -> "s" + " " = "s "
+   258:   97 +   32 -> "a" + " " = "a "
+   259:  111 +   32 -> "o" + " " = "o "
+   260:   44 +   32 -> "," + " " = ", "
+   261:  101 +  110 -> "e" + "n" = "en"
+   262:  195 +  161 -> "\xc3" + "\xa1" = "\xc3\xa1"
+   263:  100 +  256 -> "d" + "e " = "de "
+   264:  111 +  257 -> "o" + "s " = "os "
+   265:  101 +  114 -> "e" + "r" = "er"
+   266:  121 +   32 -> "y" + " " = "y "
+   267:  101 +  108 -> "e" + "l" = "el"
+   268:   97 +  114 -> "a" + "r" = "ar"
+   269:  101 +  115 -> "e" + "s" = "es"
+   270:  113 +  117 -> "q" + "u" = "qu"
+   271:  110 +   32 -> "n" + " " = "n "
+   272:  262 +   32 -> "\xc3\xa1" + " " = "\xc3\xa1 "
+   273:  111 +  114 -> "o" + "r" = "or"
+   274:  267 +   32 -> "el" + " " = "el "
+   275:   46 +   10 -> "." + "\n" = ".\n"
+last merge (token 1023): count 422

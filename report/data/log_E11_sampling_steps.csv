@@ -1,0 +1,8 @@
+# Transcribed from docs/decisiones.md, E11 (preliminary). Kernel median ms, vocabulary 1024, batch 64.
+step,naive_ms,optimized_ms
+argmax,0.0045,0.0050
+softmax,0.0062,0.0056
+orden,0.1546,0.0460
+scan,0.0061,0.0056
+sorteo,0.0137,0.0049
+fusionado,0.1843,0.0543

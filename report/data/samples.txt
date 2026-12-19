@@ -1,0 +1,73 @@
+$ ./build-rep/generate --weights export/trained/weights.bin --merges data/tokenizer/merges.txt --prompt En\ el\ principio --tokens 60
+En el principio; y el principio se puso en el sepulcro, y el sebo que se apartó de ellos.
+Y el segundo día, el segundo Pedro fué Pedro: Pedro fué Pedro: Pedro fué 
+
+prompt tokens:      7
+generated tokens:   60
+sampling:           greedy (temperature 0)
+threads:            1 (sequential engine)
+prefill:            14.65 ms (2.09 ms per prompt token)
+decode:             2.720 ms per token (59 steps, 367.6 tokens/s)
+KV cache:           3.02 MiB
+
+$ ./build-rep/generate --weights export/trained/weights.bin --merges data/tokenizer/merges.txt --prompt Y\ dijo\ Jehová --tokens 60
+Y dijo Jehová: ¿Qué es el pueblo? Y dijo David: Ve á mi señor: Ve y ve á mi señor: Ve y ve á mi señor el rey, y á mi señor el rey á mi señor.
+Y dijo David: Ve á mi señor
+
+prompt tokens:      3
+generated tokens:   60
+sampling:           greedy (temperature 0)
+threads:            1 (sequential engine)
+prefill:            6.47 ms (2.16 ms per prompt token)
+decode:             2.532 ms per token (59 steps, 394.9 tokens/s)
+KV cache:           3.02 MiB
+
+$ ./build-rep/generate --weights export/trained/weights.bin --merges data/tokenizer/merges.txt --prompt Bienaventurados\ los\  --tokens 60
+Bienaventurados los hombres.
+Y los príncipes de los sacerdotes y los escribas y los escribas, los escribas y los escribas, los escribas, los escribas, los escribas, los escribas, los escribas, los escribas, los escribas, los escribas, 
+
+prompt tokens:      9
+generated tokens:   60
+sampling:           greedy (temperature 0)
+threads:            1 (sequential engine)
+prefill:            19.83 ms (2.20 ms per prompt token)
+decode:             2.394 ms per token (59 steps, 417.8 tokens/s)
+KV cache:           3.02 MiB
+
+$ ./build-rep/generate --weights export/trained/weights.bin --merges data/tokenizer/merges.txt --prompt Y\ dijo\ Jehová --tokens 60 --temperature 0.8 --top-p 0.9 --seed 1
+Y dijo Jehová.
+Y ha dicho Jehová: ¿Por qué profetiza contra mí? Y dijo Jehová: ¿Eres tú alabanzas, porque no hayáis conmigo, sino que matas para sí y de sepultura, y tus sacerdotes tienen vano? Yo 
+
+prompt tokens:      3
+generated tokens:   60
+sampling:           temperature 0.8, top-k 0 (0 = off), top-p 0.9 (1 = off), seed 1
+threads:            1 (sequential engine)
+prefill:            7.38 ms (2.46 ms per prompt token)
+decode:             2.489 ms per token (59 steps, 401.7 tokens/s)
+KV cache:           3.02 MiB
+
+$ ./build-rep/generate --weights export/trained/weights.bin --merges data/tokenizer/merges.txt --prompt Y\ dijo\ Jehová --tokens 60 --temperature 1 --top-k 40 --seed 1
+Y dijo Jehová:
+Faraón rey de Egipcuo, Jehová te ha mandado la tierra de Israel, conforme á la palabra de Jehová que había mandado por heredad, y con peleía contra él; pero vilguna maldicia á mis sacerdotes.
+Porque no habrá naz
+
+prompt tokens:      3
+generated tokens:   60
+sampling:           temperature 1, top-k 40 (0 = off), top-p 1 (1 = off), seed 1
+threads:            1 (sequential engine)
+prefill:            6.16 ms (2.05 ms per prompt token)
+decode:             2.506 ms per token (59 steps, 399.0 tokens/s)
+KV cache:           3.02 MiB
+
+$ ./build-rep/generate --weights export/trained/weights.bin --merges data/tokenizer/merges.txt --prompt En\ el\ principio --tokens 60 --temperature 0.8 --top-k 40 --top-p 0.9 --seed 7
+En el principio; y el príncipe de los cuatro querubín el sebo del presente hasta la hierba del campo al oriente hasta el tercero.
+Y Josué el sumo Hetheo, que sale el arca del testimonio, porque Jehová había 
+
+prompt tokens:      7
+generated tokens:   60
+sampling:           temperature 0.8, top-k 40 (0 = off), top-p 0.9 (1 = off), seed 7
+threads:            1 (sequential engine)
+prefill:            13.87 ms (1.98 ms per prompt token)
+decode:             2.566 ms per token (59 steps, 389.7 tokens/s)
+KV cache:           3.02 MiB
+

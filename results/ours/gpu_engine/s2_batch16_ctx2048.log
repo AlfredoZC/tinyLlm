@@ -1,0 +1,7 @@
+model scale_1024x12: vocab 1024, d_model 1024, 12 layers, 16 heads, context 2048, window 0, 154388480 parameters
+  S2   scale_1024x12: batch 16, context 2048                gpu-naive   median      63.1130 ms/step  (min 63.0473, max 63.2786, 10 runs)
+  batch scale_1024x12: batch 16, context 2048                gpu-naive   median     253.5134 tokens/s  (min 252.8501, max 253.7778, 10 runs)
+  batch scale_1024x12: batch 16, context 2048                gpu-naive-kv-memory median    3072.0000 MiB  (min 3072.0000, max 3072.0000, 1 runs)
+  S2   scale_1024x12: batch 16, context 2048                gpu-opt     median      29.8892 ms/step  (min 29.7971, max 29.9394, 10 runs)
+  batch scale_1024x12: batch 16, context 2048                gpu-opt     median     535.3100 tokens/s  (min 534.4129, max 536.9657, 10 runs)
+  batch scale_1024x12: batch 16, context 2048                gpu-opt-kv-memory median    3072.0000 MiB  (min 3072.0000, max 3072.0000, 1 runs)

@@ -1,0 +1,16 @@
+== concurrency_gpu: load before 1.05 1.91 3.55
+
+concurrency (max batch 16, 32 tokens per request)
+  srv-conc clients=1 throughput                                 gpu         median    1736.6683 tokens/s  (min 1383.8407, max 2038.3267, 10 runs)
+  srv-conc clients=1 latency p50                                gpu         median      18.5900 ms  (min 15.0633, max 23.4967, 10 runs)
+  srv-conc clients=1 latency p95                                gpu         median      22.2835 ms  (min 18.3670, max 25.6493, 10 runs)
+  srv-conc clients=1 mean batch                                 gpu         median       1.0000 requests  (min 1.0000, max 1.0000, 10 runs)
+  srv-conc clients=4 throughput                                 gpu         median    6545.4046 tokens/s  (min 4929.8197, max 7283.2733, 10 runs)
+  srv-conc clients=4 latency p50                                gpu         median      19.1877 ms  (min 17.2710, max 25.8997, 10 runs)
+  srv-conc clients=4 latency p95                                gpu         median      21.0841 ms  (min 17.9921, max 29.8718, 10 runs)
+  srv-conc clients=4 mean batch                                 gpu         median       3.9365 requests  (min 3.8750, max 3.9365, 10 runs)
+  srv-conc clients=16 throughput                                gpu         median   14485.3503 tokens/s  (min 12085.9008, max 15259.9613, 10 runs)
+  srv-conc clients=16 latency p50                               gpu         median      34.9395 ms  (min 32.7806, max 41.9052, 10 runs)
+  srv-conc clients=16 latency p95                               gpu         median      38.6282 ms  (min 34.2996, max 45.2471, 10 runs)
+  srv-conc clients=16 mean batch                                gpu         median      15.5000 requests  (min 15.5000, max 15.7460, 10 runs)
+== concurrency_gpu: load after 1.04 1.90 3.53

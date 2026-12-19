@@ -1,0 +1,91 @@
+scenario,case,mode,median,min,max,unit,runs,threads
+tokenizer,"BPE training, 256 merges (vocab 512), 3.9 MB",cpu-seq,711.9761,681.4416,754.4858,ms,10,1
+tokenizer,"BPE training, 512 merges (vocab 768), 3.9 MB",cpu-seq,1325.5121,1294.6177,1343.9820,ms,10,1
+S6,"BPE training, 768 merges (vocab 1024), 3.9 MB",cpu-seq,2919.6277,2840.4249,3007.8389,ms,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-seq,731.8559,720.4253,747.1447,ms,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-seq,5.3847,5.2745,5.4701,MB/s,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-seq,1752869.7103,1717000.7570,1780681.5960,tokens/s,10,1
+S5,"top-p 0.9, vocab 1024, batch 1",cpu-seq,0.0232,0.0216,0.0284,ms,30,1
+S5,"top-p 0.9, vocab 1024, batch 64",cpu-seq,2.7091,2.5845,3.0352,ms,30,1
+prefill,trained: prompt 32,cpu-seq,50.6490,49.9957,51.4847,ms to first token,10,1
+prefill,trained: prompt 128,cpu-seq,201.7840,195.7327,203.6937,ms to first token,10,1
+prefill,trained: prompt 256,cpu-seq,409.2883,405.2981,415.9688,ms to first token,10,1
+decode,"trained: batch 1, context 32",cpu-seq,1.8294,1.7993,1.8899,ms/token,10,1
+decode,"trained: batch 1, context 128",cpu-seq,1.7714,1.6964,1.8709,ms/token,10,1
+decode,"trained: batch 1, context 256",cpu-seq,1.8852,1.8233,2.6599,ms/token,10,1
+S1,"batch 1, context 32",cpu-seq,1.6809,1.6522,1.8960,ms/token,10,1
+S1,"batch 1, context 256",cpu-seq,2.0700,2.0117,2.1274,ms/token,10,1
+decode-nokv,"trained: batch 1, context 32",cpu-seq-nokv,50.1447,49.0951,50.9969,ms/token,10,1
+decode-nokv,"trained: batch 1, context 128",cpu-seq-nokv,201.4226,198.9871,204.2753,ms/token,10,1
+decode-nokv,"trained: batch 1, context 256",cpu-seq-nokv,408.8102,397.1961,413.2270,ms/token,10,1
+prefill,scale_512x6: prompt 32,cpu-seq,222.8002,217.0918,228.4499,ms to first token,10,1
+prefill,scale_512x6: prompt 128,cpu-seq,889.2455,875.7432,906.0586,ms to first token,10,1
+prefill,scale_512x6: prompt 512,cpu-seq,3654.6450,3595.1086,3723.3390,ms to first token,10,1
+prefill,scale_512x6: prompt 2048,cpu-seq,16118.9231,16062.2303,16182.0188,ms to first token,8,1
+decode,"scale_512x6: batch 1, context 32",cpu-seq,7.6836,7.4913,7.8975,ms/token,10,1
+decode,"scale_512x6: batch 1, context 128",cpu-seq,8.0689,7.8168,9.1360,ms/token,10,1
+decode,"scale_512x6: batch 1, context 512",cpu-seq,8.5901,8.4079,8.8243,ms/token,10,1
+decode,"scale_512x6: batch 1, context 2048",cpu-seq,10.9516,10.7435,11.6986,ms/token,10,1
+prefill,scale_512x12: prompt 32,cpu-seq,442.9687,436.8736,455.0310,ms to first token,10,1
+prefill,scale_512x12: prompt 128,cpu-seq,1778.9266,1732.2717,1814.6468,ms to first token,10,1
+prefill,scale_512x12: prompt 512,cpu-seq,7281.0879,7031.3368,7322.6978,ms to first token,10,1
+prefill,scale_512x12: prompt 2048,cpu-seq,32153.9015,31426.2625,32288.9992,ms to first token,3,1
+decode,"scale_512x12: batch 1, context 32",cpu-seq,14.8198,14.6762,15.9576,ms/token,10,1
+decode,"scale_512x12: batch 1, context 128",cpu-seq,15.1226,14.8440,15.7659,ms/token,10,1
+decode,"scale_512x12: batch 1, context 512",cpu-seq,15.9838,15.6864,18.4949,ms/token,10,1
+decode,"scale_512x12: batch 1, context 2048",cpu-seq,20.9165,20.3692,21.5765,ms/token,10,1
+prefill,scale_768x6: prompt 32,cpu-seq,502.8507,501.6387,519.8310,ms to first token,10,1
+prefill,scale_768x6: prompt 128,cpu-seq,2058.2854,2007.9423,2071.7895,ms to first token,10,1
+prefill,scale_768x6: prompt 512,cpu-seq,8214.9722,8090.5040,8731.6600,ms to first token,10,1
+prefill,scale_768x6: prompt 2048,cpu-seq,35481.6250,35471.1332,35894.2934,ms to first token,3,1
+decode,"scale_768x6: batch 1, context 32",cpu-seq,16.9224,16.7445,17.1406,ms/token,10,1
+decode,"scale_768x6: batch 1, context 128",cpu-seq,17.1706,16.4372,18.6728,ms/token,10,1
+decode,"scale_768x6: batch 1, context 512",cpu-seq,18.0930,17.8676,18.7611,ms/token,10,1
+decode,"scale_768x6: batch 1, context 2048",cpu-seq,21.1966,20.9368,21.5125,ms/token,10,1
+prefill,scale_768x12: prompt 32,cpu-seq,1021.3920,1008.7277,1039.7910,ms to first token,10,1
+prefill,scale_768x12: prompt 128,cpu-seq,4044.5703,4019.5875,4132.6205,ms to first token,10,1
+prefill,scale_768x12: prompt 512,cpu-seq,16540.7963,16331.4955,16691.7515,ms to first token,7,1
+prefill,scale_768x12: prompt 2048,cpu-seq,71206.6054,70669.1846,71434.6212,ms to first token,3,1
+decode,"scale_768x12: batch 1, context 32",cpu-seq,34.5845,33.6493,35.0555,ms/token,10,1
+decode,"scale_768x12: batch 1, context 128",cpu-seq,35.1956,33.8038,37.5132,ms/token,10,1
+decode,"scale_768x12: batch 1, context 512",cpu-seq,36.4771,36.2664,39.7435,ms/token,10,1
+decode,"scale_768x12: batch 1, context 2048",cpu-seq,43.4253,42.2216,44.2338,ms/token,10,1
+prefill,scale_1024x6: prompt 32,cpu-seq,925.5873,902.1438,950.1093,ms to first token,10,1
+prefill,scale_1024x6: prompt 128,cpu-seq,3705.4528,3623.3638,3768.4175,ms to first token,10,1
+prefill,scale_1024x6: prompt 512,cpu-seq,15103.3267,14791.9807,15307.1482,ms to first token,8,1
+prefill,scale_1024x6: prompt 2048,cpu-seq,63783.8117,63084.6477,63907.7370,ms to first token,3,1
+decode,"scale_1024x6: batch 1, context 32",cpu-seq,31.3843,30.7477,31.6427,ms/token,10,1
+decode,"scale_1024x6: batch 1, context 128",cpu-seq,31.9673,30.3016,33.7443,ms/token,10,1
+decode,"scale_1024x6: batch 1, context 512",cpu-seq,33.2094,32.4268,35.6958,ms/token,10,1
+decode,"scale_1024x6: batch 1, context 2048",cpu-seq,37.2338,36.9055,38.7423,ms/token,10,1
+prefill,scale_1024x12: prompt 32,cpu-seq,1855.8930,1798.6204,1876.8827,ms to first token,10,1
+prefill,scale_1024x12: prompt 128,cpu-seq,7420.5469,7244.5557,7577.1161,ms to first token,10,1
+S3,prompt 512,cpu-seq,30182.1210,30129.1075,30358.0659,ms to first token,3,1
+S3,prompt 2048,cpu-seq,131219.8258,127999.2996,135842.5744,ms to first token,3,1
+decode,"scale_1024x12: batch 1, context 32",cpu-seq,61.8656,60.1577,65.2622,ms/token,10,1
+decode,"scale_1024x12: batch 1, context 128",cpu-seq,62.7767,60.7704,68.2132,ms/token,10,1
+decode,"scale_1024x12: batch 1, context 512",cpu-seq,64.8835,62.9809,68.3302,ms/token,10,1
+decode,"scale_1024x12: batch 1, context 2048",cpu-seq,73.2216,71.8333,79.7825,ms/token,10,1
+S2,"batch 1, context 2048",cpu-seq,74.4678,71.9476,79.5204,ms/token,10,1
+prefill,scale_1024x12_w128: prompt 32,cpu-seq,1883.1889,1858.3056,2033.3368,ms to first token,10,1
+prefill,scale_1024x12_w128: prompt 128,cpu-seq,7578.5815,7536.1651,7890.7476,ms to first token,10,1
+prefill,scale_1024x12_w128: prompt 512,cpu-seq,31871.8505,31751.7206,32246.7200,ms to first token,3,1
+prefill,scale_1024x12_w128: prompt 2048,cpu-seq,122068.4867,121853.0054,122292.8355,ms to first token,3,1
+decode,"scale_1024x12_w128: batch 1, context 32",cpu-seq,62.4386,59.2872,66.2222,ms/token,10,1
+decode,"scale_1024x12_w128: batch 1, context 128",cpu-seq,63.4080,60.9619,65.3377,ms/token,10,1
+decode,"scale_1024x12_w128: batch 1, context 512",cpu-seq,62.9795,60.2540,65.8361,ms/token,10,1
+decode,"scale_1024x12_w128: batch 1, context 2048",cpu-seq,63.0688,60.5818,67.1351,ms/token,10,1
+prefill,scale_1024x12_w512: prompt 32,cpu-seq,1886.1938,1859.7640,1979.3026,ms to first token,10,1
+prefill,scale_1024x12_w512: prompt 128,cpu-seq,7600.4151,7552.7034,7672.9051,ms to first token,10,1
+prefill,scale_1024x12_w512: prompt 512,cpu-seq,30786.2875,30600.8606,30914.2572,ms to first token,3,1
+prefill,scale_1024x12_w512: prompt 2048,cpu-seq,134410.6504,128912.3007,134496.8946,ms to first token,3,1
+decode,"scale_1024x12_w512: batch 1, context 32",cpu-seq,61.9504,58.8488,67.3810,ms/token,10,1
+decode,"scale_1024x12_w512: batch 1, context 128",cpu-seq,63.4359,59.7770,68.1870,ms/token,10,1
+decode,"scale_1024x12_w512: batch 1, context 512",cpu-seq,64.2035,61.9745,66.5320,ms/token,10,1
+decode,"scale_1024x12_w512: batch 1, context 2048",cpu-seq,64.5974,62.1881,68.6083,ms/token,10,1
+decode-nokv,"scale_512x6: batch 1, context 32",cpu-seq-nokv,218.3128,212.4202,220.7192,ms/token,10,1
+decode-nokv,"scale_512x6: batch 1, context 128",cpu-seq-nokv,853.4050,843.7466,879.0369,ms/token,10,1
+decode-nokv,"scale_512x6: batch 1, context 512",cpu-seq-nokv,3602.0446,3508.6451,3611.0061,ms/token,10,1
+decode-nokv,"scale_1024x12: batch 1, context 32",cpu-seq-nokv,1968.7423,1867.6575,2036.4814,ms/token,10,1
+decode-nokv,"scale_1024x12: batch 1, context 128",cpu-seq-nokv,7533.1044,7513.8401,8190.7674,ms/token,10,1
+decode-nokv,"scale_1024x12: batch 1, context 512",cpu-seq-nokv,30580.0287,30421.2402,30978.7958,ms/token,3,1

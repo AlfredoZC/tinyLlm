@@ -106,6 +106,16 @@ foreach(app_source IN LISTS APP_SOURCES)
   target_link_libraries(${app_name} PRIVATE tinyllm_engine)
 endforeach()
 
+# Benchmarks: every bench/*.cpp is its own executable named after the file (bench_common.h is a header).
+# Build with -DCMAKE_BUILD_TYPE=Release before measuring (scripts/bench_ours.sh does).
+file(GLOB BENCH_SOURCES CONFIGURE_DEPENDS
+  ${PROJECT_SOURCE_DIR}/bench/*.cpp)
+foreach(bench_source IN LISTS BENCH_SOURCES)
+  get_filename_component(bench_name ${bench_source} NAME_WE)
+  add_executable(${bench_name} ${bench_source})
+  target_link_libraries(${bench_name} PRIVATE tinyllm_engine)
+endforeach()
+
 # Tests: every tests/test_*.cpp or tests/test_*.cu is its own executable and a CTest test.
 enable_testing()
 file(GLOB TEST_SOURCES CONFIGURE_DEPENDS
@@ -117,5 +127,26 @@ foreach(test_source IN LISTS TEST_SOURCES)
   add_executable(${test_name} ${test_source})
   target_include_directories(${test_name} PRIVATE ${PROJECT_SOURCE_DIR}/tests)
   target_link_libraries(${test_name} PRIVATE tinyllm_engine)
-  add_test(NAME ${test_name} COMMAND ${test_name})
+  # Run from the repository root so tests find export/ and data/ with relative paths.
+  add_test(NAME ${test_name} COMMAND ${test_name} WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+  # The tests that run kernels (.cu files, and the server test that uses the GPU backend) carry the label "gpu":
+  # without CUDA they run emulated with one OS thread per CUDA thread and use every core by themselves, so
+  # run_all_tests.sh runs them one at a time (ctest -L gpu) and the rest in parallel (ctest -LE gpu).
+  if(test_source MATCHES "\\.cu$" OR test_name STREQUAL "test_server_gpu")
+    set_tests_properties(${test_name} PROPERTIES LABELS gpu)
+  endif()
 endforeach()
+
+# test_cpu_engine exits with 77 when every PyTorch comparison was skipped (no export/ files):
+# CTest then lists it as skipped instead of passed. TINYLLM_REQUIRE_REFERENCES=1 turns that into a failure.
+set_tests_properties(test_cpu_engine PROPERTIES SKIP_RETURN_CODE 77)
+
+# Error paths of the apps (exit codes and messages for bad input). It needs bash, like the scripts of the project.
+find_program(BASH_PROGRAM bash)
+if(BASH_PROGRAM)
+  add_test(NAME apps_error_paths
+    COMMAND ${BASH_PROGRAM} ${PROJECT_SOURCE_DIR}/tests/apps_error_paths.sh
+            $<TARGET_FILE:generate> $<TARGET_FILE:train_tokenizer> $<TARGET_FILE:server_demo>
+            $<TARGET_FILE:bench_tokenizer> $<TARGET_FILE:bench_server>
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+endif()

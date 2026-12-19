@@ -1,0 +1,21 @@
+== cpu_threads_1: load before 1.14 0.87 1.00
+device cpu, threads 1, torch 2.11.0+cu128
+  S1  batch 1, context 32                        eager     median     1.7335 ms/token  (min 1.6083, max 1.8499)
+  S1  batch 1, context 256                       eager     median     1.8628 ms/token  (min 1.7498, max 1.9876)
+  S2  batch 1, context 2048                      eager     median    29.3501 ms/token  (min 27.7082, max 31.2915)
+  S2  batch 16, context 2048                     eager     median  5901.3898 ms/token  (min 4263.5739, max 8675.0619)
+  S3  prompt 32                                  eager     median   115.3254 ms to first token  (min 106.5039, max 120.0260)
+  S3  prompt 128                                 eager     median   326.0049 ms to first token  (min 314.8761, max 332.5368)
+  S3  prompt 512                                 eager     median  1265.8900 ms to first token  (min 1257.4081, max 1371.8797)
+  S3  prompt 2048                                eager     median  6839.2648 ms to first token  (min 6734.0608, max 7168.7840)
+  S4  N 512, full causal                         eager     median     9.5745 ms  (min 9.3347, max 9.7976)
+  S4  N 512, window 128                          eager     median     9.7469 ms  (min 9.6425, max 10.2350)
+  S4  N 1024, full causal                        eager     median    27.6640 ms  (min 27.3419, max 28.0223)
+  S4  N 1024, window 128                         eager     median    37.6944 ms  (min 37.1589, max 38.8841)
+  S4  N 2048, full causal                        eager     median    91.4417 ms  (min 88.6850, max 94.0832)
+  S4  N 2048, window 128                         eager     median   147.8343 ms  (min 145.7887, max 150.8553)
+  S5  top-p 0.9, vocab 1024, batch 1             eager     median     0.0579 ms  (min 0.0471, max 0.0745)
+  S5  top-p 0.9, vocab 1024, batch 64            eager     median     3.0223 ms  (min 2.8636, max 3.1945)
+  S7  16 clients, prompt 64, 64 new tokens       eager     median  2366.5755 tokens/s  (min 2277.8234, max 2406.3496)
+wrote results/torch/cpu_threads_1.csv
+== cpu_threads_1: load after 1.04 0.99 1.00

@@ -1,0 +1,1 @@
+# rows attention_prefill queries 1024: added by a second run of bench_gpu_engine --part kernels --ops attention_prefill (the first list had no N=1024), see decisiones.md P70

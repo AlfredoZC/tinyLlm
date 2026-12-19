@@ -1,0 +1,183 @@
+scenario,case,mode,median,min,max,unit,runs,threads
+tokenizer,"BPE training, 256 merges (vocab 512), 3.9 MB",cpu-seq,686.2189,680.1440,701.3135,ms,10,1
+tokenizer,"BPE training, 512 merges (vocab 768), 3.9 MB",cpu-seq,1346.1929,1283.4403,1375.1366,ms,10,1
+S6,"BPE training, 768 merges (vocab 1024), 3.9 MB",cpu-seq,2901.0004,2842.5794,3038.6271,ms,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-seq,699.6561,692.5369,704.6500,ms,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-seq,5.6325,5.5926,5.6904,MB/s,10,1
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-seq,1833540.9169,1820546.4015,1852389.2801,tokens/s,10,1
+prefill,trained: prompt 32,cpu-seq,49.4902,47.8147,50.1644,ms to first token,10,1
+prefill,trained: prompt 128,cpu-seq,197.8757,195.2359,201.2541,ms to first token,10,1
+prefill,trained: prompt 256,cpu-seq,408.1876,398.3832,412.8790,ms to first token,10,1
+decode,"trained: batch 1, context 32",cpu-seq,1.7485,1.7079,1.7951,ms/token,10,1
+decode,"trained: batch 1, context 128",cpu-seq,1.8842,1.8219,1.9690,ms/token,10,1
+decode,"trained: batch 1, context 256",cpu-seq,2.2227,2.1228,2.4931,ms/token,10,1
+S1,"batch 1, context 32",cpu-seq,1.8743,1.8263,2.0741,ms/token,10,1
+S1,"batch 1, context 256",cpu-seq,2.0776,2.0133,2.2707,ms/token,10,1
+decode-nokv,"trained: batch 1, context 32",cpu-seq-nokv,50.8353,49.3446,54.3398,ms/token,10,1
+decode-nokv,"trained: batch 1, context 128",cpu-seq-nokv,198.6001,194.9942,202.2968,ms/token,10,1
+decode-nokv,"trained: batch 1, context 256",cpu-seq-nokv,392.3224,388.1723,400.3504,ms/token,10,1
+prefill,scale_1024x12: prompt 32,cpu-seq,1904.2855,1863.8474,1939.3738,ms to first token,10,1
+prefill,scale_1024x12: prompt 128,cpu-seq,7530.8337,7489.7979,7675.6321,ms to first token,10,1
+S3,prompt 512,cpu-seq,30582.2771,30436.3116,30733.8353,ms to first token,3,1
+S3,prompt 2048,cpu-seq,129716.8609,129563.4143,129842.9586,ms to first token,3,1
+decode,"scale_1024x12: batch 1, context 32",cpu-seq,61.9283,59.9783,67.9728,ms/token,10,1
+decode,"scale_1024x12: batch 1, context 128",cpu-seq,62.4537,59.7760,65.3715,ms/token,10,1
+decode,"scale_1024x12: batch 1, context 512",cpu-seq,64.9567,62.8015,66.1728,ms/token,10,1
+decode,"scale_1024x12: batch 1, context 2048",cpu-seq,73.7861,73.2437,74.9753,ms/token,10,1
+S2,"batch 1, context 2048",cpu-seq,73.5379,73.1895,74.9756,ms/token,10,1
+tokenizer,"BPE training, 256 merges (vocab 512), 3.9 MB",cpu-mt-2,563.7455,559.4611,577.2709,ms,10,2
+tokenizer,"BPE training, 512 merges (vocab 768), 3.9 MB",cpu-mt-2,1127.4873,1104.7867,1203.9449,ms,10,2
+S6,"BPE training, 768 merges (vocab 1024), 3.9 MB",cpu-mt-2,2310.9211,2247.3695,2413.8865,ms,10,2
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-mt-2,639.4158,635.9444,706.5302,ms,10,2
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-mt-2,6.1632,5.5777,6.1968,MB/s,10,2
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-mt-2,2006281.3775,1815701.6025,2017233.0197,tokens/s,10,2
+prefill,trained: prompt 32,cpu-mt-2,26.8901,26.4944,29.6456,ms to first token,10,2
+prefill,trained: prompt 128,cpu-mt-2,108.3179,105.8929,112.1498,ms to first token,10,2
+prefill,trained: prompt 256,cpu-mt-2,218.1668,215.8085,220.9274,ms to first token,10,2
+decode,"trained: batch 1, context 32",cpu-mt-2,1.8570,1.7871,1.9100,ms/token,10,2
+decode,"trained: batch 1, context 128",cpu-mt-2,1.8924,1.7523,1.9951,ms/token,10,2
+decode,"trained: batch 1, context 256",cpu-mt-2,2.1475,2.0279,2.3645,ms/token,10,2
+S1,"batch 1, context 32",cpu-mt-2,1.9180,1.7796,2.2501,ms/token,10,2
+S1,"batch 1, context 256",cpu-mt-2,1.9300,1.8860,2.0504,ms/token,10,2
+decode-nokv,"trained: batch 1, context 32",cpu-mt-2-nokv,26.8292,26.5493,27.2885,ms/token,10,2
+decode-nokv,"trained: batch 1, context 128",cpu-mt-2-nokv,107.1008,105.6490,112.7637,ms/token,10,2
+decode-nokv,"trained: batch 1, context 256",cpu-mt-2-nokv,218.3594,217.4627,220.1876,ms/token,10,2
+prefill,scale_1024x12: prompt 32,cpu-mt-2,963.3410,958.1032,968.5803,ms to first token,10,2
+prefill,scale_1024x12: prompt 128,cpu-mt-2,3829.3110,3809.5556,3887.3490,ms to first token,10,2
+S3,prompt 512,cpu-mt-2,15629.7318,15506.0940,15701.1569,ms to first token,8,2
+S3,prompt 2048,cpu-mt-2,67881.5100,67748.0191,68270.6662,ms to first token,3,2
+decode,"scale_1024x12: batch 1, context 32",cpu-mt-2,34.0170,33.2738,36.0254,ms/token,10,2
+decode,"scale_1024x12: batch 1, context 128",cpu-mt-2,35.4560,33.9478,38.7414,ms/token,10,2
+decode,"scale_1024x12: batch 1, context 512",cpu-mt-2,38.7970,34.9045,40.3600,ms/token,10,2
+decode,"scale_1024x12: batch 1, context 2048",cpu-mt-2,41.2857,39.8987,43.0176,ms/token,10,2
+S2,"batch 1, context 2048",cpu-mt-2,41.5287,40.5099,47.1202,ms/token,10,2
+tokenizer,"BPE training, 256 merges (vocab 512), 3.9 MB",cpu-mt-4,349.0320,342.4735,420.4657,ms,10,4
+tokenizer,"BPE training, 512 merges (vocab 768), 3.9 MB",cpu-mt-4,780.8970,771.9289,821.0534,ms,10,4
+S6,"BPE training, 768 merges (vocab 1024), 3.9 MB",cpu-mt-4,1578.4618,1565.8108,1712.0879,ms,10,4
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-mt-4,382.3305,373.1257,400.7305,ms,10,4
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-mt-4,10.3074,9.8341,10.5616,MB/s,10,4
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-mt-4,3355337.5748,3201273.9855,3438112.0047,tokens/s,10,4
+prefill,trained: prompt 32,cpu-mt-4,18.3945,16.6372,19.4308,ms to first token,10,4
+prefill,trained: prompt 128,cpu-mt-4,58.9765,57.9798,60.8784,ms to first token,10,4
+prefill,trained: prompt 256,cpu-mt-4,118.7816,116.4942,120.8533,ms to first token,10,4
+decode,"trained: batch 1, context 32",cpu-mt-4,1.6681,1.5872,1.8557,ms/token,10,4
+decode,"trained: batch 1, context 128",cpu-mt-4,1.7364,1.6751,2.0541,ms/token,10,4
+decode,"trained: batch 1, context 256",cpu-mt-4,1.8760,1.7320,2.3765,ms/token,10,4
+S1,"batch 1, context 32",cpu-mt-4,1.8730,1.7097,3.4669,ms/token,10,4
+S1,"batch 1, context 256",cpu-mt-4,1.9847,1.8448,2.3324,ms/token,10,4
+decode-nokv,"trained: batch 1, context 32",cpu-mt-4-nokv,15.6882,15.2692,17.4956,ms/token,10,4
+decode-nokv,"trained: batch 1, context 128",cpu-mt-4-nokv,58.9976,57.8820,63.2027,ms/token,10,4
+decode-nokv,"trained: batch 1, context 256",cpu-mt-4-nokv,125.6763,118.6918,141.2744,ms/token,10,4
+prefill,scale_1024x12: prompt 32,cpu-mt-4,485.1244,482.9882,525.6910,ms to first token,10,4
+prefill,scale_1024x12: prompt 128,cpu-mt-4,1942.0628,1934.4544,2034.3545,ms to first token,10,4
+S3,prompt 512,cpu-mt-4,7986.9419,7867.8241,8243.3817,ms to first token,10,4
+S3,prompt 2048,cpu-mt-4,35535.5381,34995.8762,35562.0562,ms to first token,3,4
+decode,"scale_1024x12: batch 1, context 32",cpu-mt-4,19.0394,18.4661,19.7050,ms/token,10,4
+decode,"scale_1024x12: batch 1, context 128",cpu-mt-4,19.6684,19.4314,20.2855,ms/token,10,4
+decode,"scale_1024x12: batch 1, context 512",cpu-mt-4,20.2280,19.9223,20.9307,ms/token,10,4
+decode,"scale_1024x12: batch 1, context 2048",cpu-mt-4,23.2818,23.0352,25.3098,ms/token,10,4
+S2,"batch 1, context 2048",cpu-mt-4,23.5119,22.9260,23.9593,ms/token,10,4
+tokenizer,"BPE training, 256 merges (vocab 512), 3.9 MB",cpu-mt-6,389.6531,369.9237,427.6830,ms,10,6
+tokenizer,"BPE training, 512 merges (vocab 768), 3.9 MB",cpu-mt-6,801.5417,769.0107,841.4673,ms,10,6
+S6,"BPE training, 768 merges (vocab 1024), 3.9 MB",cpu-mt-6,1699.3473,1641.1440,1820.2983,ms,10,6
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-mt-6,368.9748,351.7654,419.5901,ms,10,6
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-mt-6,10.6805,9.3921,11.2030,MB/s,10,6
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-mt-6,3476790.2095,3057384.1744,3646884.6242,tokens/s,10,6
+prefill,trained: prompt 32,cpu-mt-6,14.5869,13.4750,17.2287,ms to first token,10,6
+prefill,trained: prompt 128,cpu-mt-6,61.0269,46.4294,66.9716,ms to first token,10,6
+prefill,trained: prompt 256,cpu-mt-6,92.3980,90.5241,122.0324,ms to first token,10,6
+decode,"trained: batch 1, context 32",cpu-mt-6,2.5487,2.2765,2.7561,ms/token,10,6
+decode,"trained: batch 1, context 128",cpu-mt-6,2.4506,2.2651,2.6315,ms/token,10,6
+decode,"trained: batch 1, context 256",cpu-mt-6,2.3758,1.9631,2.7153,ms/token,10,6
+S1,"batch 1, context 32",cpu-mt-6,1.8541,1.8100,2.0478,ms/token,10,6
+S1,"batch 1, context 256",cpu-mt-6,2.0548,1.9924,2.2148,ms/token,10,6
+decode-nokv,"trained: batch 1, context 32",cpu-mt-6-nokv,15.1854,12.8011,16.0733,ms/token,10,6
+decode-nokv,"trained: batch 1, context 128",cpu-mt-6-nokv,49.4116,44.9823,54.5115,ms/token,10,6
+decode-nokv,"trained: batch 1, context 256",cpu-mt-6-nokv,121.2734,103.1807,140.0778,ms/token,10,6
+prefill,scale_1024x12: prompt 32,cpu-mt-6,353.3457,342.2523,368.5992,ms to first token,10,6
+prefill,scale_1024x12: prompt 128,cpu-mt-6,1404.3442,1379.9106,1479.3096,ms to first token,10,6
+S3,prompt 512,cpu-mt-6,5787.9726,5638.8180,6008.4085,ms to first token,10,6
+S3,prompt 2048,cpu-mt-6,25105.3888,24821.3673,25399.8824,ms to first token,4,6
+decode,"scale_1024x12: batch 1, context 32",cpu-mt-6,17.0953,16.3137,20.8852,ms/token,10,6
+decode,"scale_1024x12: batch 1, context 128",cpu-mt-6,17.1830,16.8633,17.9898,ms/token,10,6
+decode,"scale_1024x12: batch 1, context 512",cpu-mt-6,17.7630,16.6323,18.4524,ms/token,10,6
+decode,"scale_1024x12: batch 1, context 2048",cpu-mt-6,20.0869,19.4909,21.0688,ms/token,10,6
+S2,"batch 1, context 2048",cpu-mt-6,20.4837,19.3617,21.3887,ms/token,10,6
+tokenizer,"BPE training, 256 merges (vocab 512), 3.9 MB",cpu-mt-8,446.9717,436.6857,484.4201,ms,10,8
+tokenizer,"BPE training, 512 merges (vocab 768), 3.9 MB",cpu-mt-8,875.4225,849.1538,978.2063,ms,10,8
+S6,"BPE training, 768 merges (vocab 1024), 3.9 MB",cpu-mt-8,1845.8499,1806.5818,1998.6889,ms,10,8
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-mt-8,374.1346,368.5202,379.4512,ms,10,8
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-mt-8,10.5332,10.3856,10.6936,MB/s,10,8
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-mt-8,3428841.1986,3380798.4275,3481079.3241,tokens/s,10,8
+prefill,trained: prompt 32,cpu-mt-8,14.5774,13.0938,14.8124,ms to first token,10,8
+prefill,trained: prompt 128,cpu-mt-8,52.5758,51.1065,55.7653,ms to first token,10,8
+prefill,trained: prompt 256,cpu-mt-8,95.8114,93.9886,97.5988,ms to first token,10,8
+decode,"trained: batch 1, context 32",cpu-mt-8,2.1462,2.0043,4.7416,ms/token,10,8
+decode,"trained: batch 1, context 128",cpu-mt-8,2.1442,1.8850,2.5086,ms/token,10,8
+decode,"trained: batch 1, context 256",cpu-mt-8,2.2035,1.8278,2.2786,ms/token,10,8
+S1,"batch 1, context 32",cpu-mt-8,1.9534,1.8003,2.1659,ms/token,10,8
+S1,"batch 1, context 256",cpu-mt-8,2.1139,1.8250,2.3080,ms/token,10,8
+decode-nokv,"trained: batch 1, context 32",cpu-mt-8-nokv,14.0917,13.9809,14.6169,ms/token,10,8
+decode-nokv,"trained: batch 1, context 128",cpu-mt-8-nokv,48.6238,47.9390,50.1694,ms/token,10,8
+decode-nokv,"trained: batch 1, context 256",cpu-mt-8-nokv,105.2550,95.6362,110.2888,ms/token,10,8
+prefill,scale_1024x12: prompt 32,cpu-mt-8,359.7912,353.0361,384.8173,ms to first token,10,8
+prefill,scale_1024x12: prompt 128,cpu-mt-8,1339.8171,1284.6833,1377.1468,ms to first token,10,8
+S3,prompt 512,cpu-mt-8,4942.6107,4878.8156,5044.0298,ms to first token,10,8
+S3,prompt 2048,cpu-mt-8,21983.8963,20817.3125,22881.8771,ms to first token,6,8
+decode,"scale_1024x12: batch 1, context 32",cpu-mt-8,20.6556,19.2956,22.2552,ms/token,10,8
+decode,"scale_1024x12: batch 1, context 128",cpu-mt-8,19.4588,18.6363,21.9462,ms/token,10,8
+decode,"scale_1024x12: batch 1, context 512",cpu-mt-8,23.1135,21.6945,26.9826,ms/token,10,8
+decode,"scale_1024x12: batch 1, context 2048",cpu-mt-8,26.5189,23.5598,29.7142,ms/token,10,8
+S2,"batch 1, context 2048",cpu-mt-8,24.3651,22.3097,26.5056,ms/token,10,8
+tokenizer,"BPE training, 256 merges (vocab 512), 3.9 MB",cpu-mt-12,490.6113,472.9397,516.9049,ms,10,12
+tokenizer,"BPE training, 512 merges (vocab 768), 3.9 MB",cpu-mt-12,955.4591,931.4914,1005.9404,ms,10,12
+S6,"BPE training, 768 merges (vocab 1024), 3.9 MB",cpu-mt-12,1925.9031,1895.5748,2020.5427,ms,10,12
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-mt-12,382.5953,372.5712,393.2906,ms,10,12
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-mt-12,10.3002,10.0201,10.5774,MB/s,10,12
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-mt-12,3353015.6193,3261832.0463,3443228.6812,tokens/s,10,12
+prefill,trained: prompt 32,cpu-mt-12,14.0180,13.1337,14.7045,ms to first token,10,12
+prefill,trained: prompt 128,cpu-mt-12,42.3641,40.5925,43.8657,ms to first token,10,12
+prefill,trained: prompt 256,cpu-mt-12,78.8979,78.1625,107.7121,ms to first token,10,12
+decode,"trained: batch 1, context 32",cpu-mt-12,2.0420,1.9040,2.4661,ms/token,10,12
+decode,"trained: batch 1, context 128",cpu-mt-12,2.0450,1.9528,2.1161,ms/token,10,12
+decode,"trained: batch 1, context 256",cpu-mt-12,2.2262,2.0301,2.4827,ms/token,10,12
+S1,"batch 1, context 32",cpu-mt-12,1.9556,1.8936,2.3105,ms/token,10,12
+S1,"batch 1, context 256",cpu-mt-12,2.1645,2.0692,2.2972,ms/token,10,12
+decode-nokv,"trained: batch 1, context 32",cpu-mt-12-nokv,12.3792,12.0400,12.8829,ms/token,10,12
+decode-nokv,"trained: batch 1, context 128",cpu-mt-12-nokv,41.5206,40.7058,42.0720,ms/token,10,12
+decode-nokv,"trained: batch 1, context 256",cpu-mt-12-nokv,81.0372,80.3533,83.0729,ms/token,10,12
+prefill,scale_1024x12: prompt 32,cpu-mt-12,277.0772,251.0778,295.0121,ms to first token,10,12
+prefill,scale_1024x12: prompt 128,cpu-mt-12,1046.4067,1019.4736,1079.6024,ms to first token,10,12
+S3,prompt 512,cpu-mt-12,4036.5802,3992.1486,4151.4792,ms to first token,10,12
+S3,prompt 2048,cpu-mt-12,17948.4719,16960.4820,19085.3742,ms to first token,7,12
+decode,"scale_1024x12: batch 1, context 32",cpu-mt-12,17.3897,16.7000,18.4711,ms/token,10,12
+decode,"scale_1024x12: batch 1, context 128",cpu-mt-12,19.3285,18.7588,20.7912,ms/token,10,12
+decode,"scale_1024x12: batch 1, context 512",cpu-mt-12,21.6496,20.2435,23.3183,ms/token,10,12
+decode,"scale_1024x12: batch 1, context 2048",cpu-mt-12,24.9774,22.7701,27.4963,ms/token,10,12
+S2,"batch 1, context 2048",cpu-mt-12,25.9692,23.9653,27.1974,ms/token,10,12
+tokenizer,"BPE training, 256 merges (vocab 512), 3.9 MB",cpu-mt-16,506.5804,499.5179,539.0755,ms,10,16
+tokenizer,"BPE training, 512 merges (vocab 768), 3.9 MB",cpu-mt-16,1052.7571,978.7666,1191.8459,ms,10,16
+S6,"BPE training, 768 merges (vocab 1024), 3.9 MB",cpu-mt-16,1993.3977,1931.6047,2079.6914,ms,10,16
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-mt-16,399.7199,366.3188,467.1970,ms,10,16
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-mt-16,9.8590,8.4350,10.7579,MB/s,10,16
+tokenizer,"BPE encoding, 3.9 MB, 768 merges",cpu-mt-16,3209367.6124,2745839.2733,3501999.2834,tokens/s,10,16
+prefill,trained: prompt 32,cpu-mt-16,12.1678,11.3658,12.7466,ms to first token,10,16
+prefill,trained: prompt 128,cpu-mt-16,40.2080,38.5779,41.8264,ms to first token,10,16
+prefill,trained: prompt 256,cpu-mt-16,76.5944,75.5745,80.8606,ms to first token,10,16
+decode,"trained: batch 1, context 32",cpu-mt-16,2.0373,1.9089,2.6928,ms/token,10,16
+decode,"trained: batch 1, context 128",cpu-mt-16,3.6485,2.5424,4.3129,ms/token,10,16
+decode,"trained: batch 1, context 256",cpu-mt-16,2.1284,2.0438,2.6374,ms/token,10,16
+S1,"batch 1, context 32",cpu-mt-16,2.0467,1.8484,2.2436,ms/token,10,16
+S1,"batch 1, context 256",cpu-mt-16,2.1192,1.9996,2.1893,ms/token,10,16
+decode-nokv,"trained: batch 1, context 32",cpu-mt-16-nokv,11.9328,11.4451,12.5232,ms/token,10,16
+decode-nokv,"trained: batch 1, context 128",cpu-mt-16-nokv,39.5174,39.0388,39.9265,ms/token,10,16
+decode-nokv,"trained: batch 1, context 256",cpu-mt-16-nokv,78.1373,77.3360,83.2480,ms/token,10,16
+prefill,scale_1024x12: prompt 32,cpu-mt-16,277.5852,271.0711,296.6643,ms to first token,10,16
+prefill,scale_1024x12: prompt 128,cpu-mt-16,961.6218,941.7297,1053.7843,ms to first token,10,16
+S3,prompt 512,cpu-mt-16,4114.4936,3969.6181,4887.9190,ms to first token,10,16
+S3,prompt 2048,cpu-mt-16,17359.8061,16872.9143,18547.6420,ms to first token,7,16
+decode,"scale_1024x12: batch 1, context 32",cpu-mt-16,19.4295,18.0910,20.5762,ms/token,10,16
+decode,"scale_1024x12: batch 1, context 128",cpu-mt-16,20.7159,18.0902,24.1856,ms/token,10,16
+decode,"scale_1024x12: batch 1, context 512",cpu-mt-16,21.0506,19.9478,22.7822,ms/token,10,16
+decode,"scale_1024x12: batch 1, context 2048",cpu-mt-16,26.9550,25.5360,29.8998,ms/token,10,16
+S2,"batch 1, context 2048",cpu-mt-16,25.7112,23.8284,27.5800,ms/token,10,16

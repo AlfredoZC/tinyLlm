@@ -1,0 +1,9 @@
+== tokenizer: load before 2.35 3.76 3.07
+threads: 8 (cpu-mt-8)
+  tokenizer BPE training, 256 merges (vocab 512), 3.9 MB         cpu-mt-8    median     446.9717 ms  (min 436.6857, max 484.4201, 10 runs)
+  tokenizer BPE training, 512 merges (vocab 768), 3.9 MB         cpu-mt-8    median     875.4225 ms  (min 849.1538, max 978.2063, 10 runs)
+  S6   BPE training, 768 merges (vocab 1024), 3.9 MB        cpu-mt-8    median    1845.8499 ms  (min 1806.5818, max 1998.6889, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     cpu-mt-8    median     374.1346 ms  (min 368.5202, max 379.4512, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     cpu-mt-8    median      10.5332 MB/s  (min 10.3856, max 10.6936, 10 runs)
+  tokenizer BPE encoding, 3.9 MB, 768 merges                     cpu-mt-8    median 3428841.1986 tokens/s  (min 3380798.4275, max 3481079.3241, 10 runs)
+== tokenizer: load after 3.64 3.90 3.15
