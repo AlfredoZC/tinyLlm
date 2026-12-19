@@ -65,7 +65,7 @@ Never load a `.pt` checkpoint from a source you do not trust: PyTorch checkpoint
 | 7. PyTorch timings | `scripts/bench_torch.sh` | `results/torch/` |
 | 8. Our timings | `scripts/bench_ours.sh` | `results/ours/cpu_seq/` |
 | 8b. CPU thread sweep | `scripts/bench_ours.sh --sweep` | `results/ours/cpu_mt/` |
-| 8c. GPU parts | `scripts/bench_ours.sh --gpu` (or `--gpu-engine`, `--gpu-sampling`, `--server`, `--gpu-tokenizer`; `--all` runs 8, 8b and 8c; `--smoke` is a tiny run that measures nothing) | `results/ours/gpu_engine/`, `gpu_sampling/`, `server/`, `gpu_tokenizer/` |
+| 8c. GPU parts | `scripts/bench_ours.sh --gpu` (or `--gpu-engine`, `--gpu-sampling`, `--server`, `--gpu-tokenizer`; `--all` runs 8, 8b and 8c; `--smoke` is a tiny run that measures nothing; `bench_server --latencies PATH` also writes the latency of every request) | `results/ours/gpu_engine/`, `gpu_sampling/`, `server/`, `gpu_tokenizer/` |
 | 8d. Scoreboard S1 to S7 | `python scripts/make_scoreboard.py` | `results/scoreboard.csv` |
 | 8e. Profiles (nsys, ncu, roofline) | `scripts/profile_gpu.sh` | `results/profiles/` (raw files in `results/profiles/raw/`, not versioned) |
 
@@ -78,7 +78,7 @@ The logs written to `results/` pass through `scripts/sanitize_paths.sh`, which r
 - If every comparison is skipped, the test exits with code 77 and CTest lists it as skipped; `run_all_tests.sh` prints how many tests were skipped.
 - With `TINYLLM_REQUIRE_REFERENCES=1` a missing export is a failure: `TINYLLM_REQUIRE_REFERENCES=1 ./run_all_tests.sh`.
 
-`tests/apps_error_paths.sh` (the CTest test `apps_error_paths`) runs `generate`, `train_tokenizer`, `server_demo` and `bench_tokenizer` with bad input (including `--device gpu` in a build without CUDA, `--impl` without `--device gpu`, `--threads` together with `--device gpu`, `--clients 0`, a bad `--max-batch` and a missing model) and checks exit codes and messages: 1 is a failure while running, 2 is a mistake in the command line.
+`tests/apps_error_paths.sh` (the CTest test `apps_error_paths`) runs `generate`, `train_tokenizer`, `server_demo`, `bench_tokenizer` and `bench_server` with bad input (including `--device gpu` in a build without CUDA, `--impl` without `--device gpu`, `--threads` together with `--device gpu`, `--clients 0`, a bad `--max-batch` and a missing model) and checks exit codes and messages: 1 is a failure while running, 2 is a mistake in the command line.
 
 The GPU tests (`test_gpu_ops`, `test_gpu_engine`, `test_gpu_sampling`, `test_gpu_bpe`, `test_server_gpu`) compare every kernel and the batched engine with their CPU versions; `test_cpu_engine` also checks that a decode step reuses its work buffers (one allocation per step, the logits it returns).
 

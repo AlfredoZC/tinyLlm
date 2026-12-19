@@ -147,6 +147,6 @@ if(BASH_PROGRAM)
   add_test(NAME apps_error_paths
     COMMAND ${BASH_PROGRAM} ${PROJECT_SOURCE_DIR}/tests/apps_error_paths.sh
             $<TARGET_FILE:generate> $<TARGET_FILE:train_tokenizer> $<TARGET_FILE:server_demo>
-            $<TARGET_FILE:bench_tokenizer>
+            $<TARGET_FILE:bench_tokenizer> $<TARGET_FILE:bench_server>
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 endif()

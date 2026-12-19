@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs the apps with bad input and checks exit codes and messages (CTest test "apps_error_paths").
-#   apps_error_paths.sh <path to generate> <path to train_tokenizer> [<path to server_demo> [<path to bench_tokenizer>]]
+#   apps_error_paths.sh <path to generate> <path to train_tokenizer> [<path to server_demo> [<path to bench_tokenizer>
+#                       [<path to bench_server>]]]
 # Exit code 2 is a mistake in the command line (usage), 1 is a failure while running.
 # Everything it needs is built here in a temporary directory: a model of zeros with the byte-level
 # vocabulary (256 tokens, no merges), so the test does not depend on files outside the repository.
@@ -10,6 +11,7 @@ generate="$1"
 train_tokenizer="$2"
 server_demo="${3:-}"
 bench_tokenizer="${4:-}"
+bench_server="${5:-}"
 work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
 
@@ -224,6 +226,26 @@ if [[ -n "${bench_tokenizer}" ]]; then
   expect 2 "--threads" "${bench_tokenizer}" --corpus "${work}/corpus.txt" --threads 0
   if [[ "${has_cuda}" -eq 0 ]]; then
     expect 2 "USE_CUDA" "${bench_tokenizer}" --corpus "${work}/corpus.txt" --device gpu
+  fi
+fi
+
+# ---- bench_server ----
+if [[ -n "${bench_server}" ]]; then
+  echo "--- bench_server"
+  server_model=(--weights "${work}/weights_long.bin" --merges "${work}/merges.txt")  # context 128: room for every prompt
+  latencies="${work}/latencies.csv"
+  # --latencies writes the requests of the concurrency part: with another part only, or with no file name, it is a usage error
+  expect 2 "--latencies goes with" "${bench_server}" "${server_model[@]}" --only metrics --latencies "${latencies}"
+  expect 2 "--latencies goes with" "${bench_server}" "${server_model[@]}" --only batching --latencies "${latencies}"
+  expect 2 "--latencies needs a file" "${bench_server}" "${server_model[@]}" --only concurrency --latencies ""
+  expect 2 "--latencies and --csv must be different" "${bench_server}" "${server_model[@]}" --only concurrency --latencies "${latencies}" --csv "${latencies}"
+  expect 1 "cannot write" "${bench_server}" "${server_model[@]}" --only concurrency --latencies "${work}/no_such_dir/latencies.csv"
+  # a valid run: one row per request of every timed run (8, 8 and 32 requests for 1, 4 and 16 clients; 2 runs; the warm-up left out)
+  expect 0 "" "${bench_server}" "${server_model[@]}" --only concurrency --tokens 2 --runs 2 --warmup 1 --latencies "${latencies}"
+  if [[ ! -f "${latencies}" ]] || [[ "$(head -1 "${latencies}")" != "mode,clients,run,request,total_ms,tokenize_ms,queue_ms,prefill_ms,decode_ms" ]] ||
+     [[ "$(tail -n +2 "${latencies}" | wc -l)" -ne 96 ]]; then
+    echo "FAIL: bench_server --latencies did not write the header and 96 request rows"
+    failures=$((failures + 1))
   fi
 fi
 
