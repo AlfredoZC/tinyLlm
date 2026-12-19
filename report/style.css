@@ -59,6 +59,9 @@ table {
   text-align: left;
 }
 table.small { font-size: 8.5pt; }
+table.wide { font-size: 7.6pt; }
+table.wide td, table.wide th { padding: 2pt 3pt; }
+table.wide th { vertical-align: bottom; }
 th, td { border: 0.5pt solid #777; padding: 2.5pt 5pt; vertical-align: top; }
 th { background: #f3f3f3; font-weight: bold; }
 td.num { text-align: right; white-space: nowrap; }

@@ -33,3 +33,11 @@ La sección 6.4 del enunciado pide discutir en el cuerpo del informe los experim
 ## 7.7 Contra PyTorch
 
 **E55 a E57.** El marcador (tabla {{ref scoreboard}}) se explica con dos números: los lanzamientos por paso y la ocupación de la GPU (figura {{ref gpu_busy}}). Con un modelo chico PyTorch eager deja la GPU ociosa el 91 % del tiempo y pierde 7,3 veces; con prefill largo y atención densa, cuBLAS y CUTLASS hacen el cómputo FP32 mucho mejor que nuestros mosaicos y PyTorch gana de 5,7 a 10 veces. `torch.compile` no cierra la brecha del decode porque no puede usar grafos de CUDA con una caché que se escribe en el lugar.
+
+## 7.8 Segunda sesión: tamaño del modelo, corpus y latencias
+
+**E63 y E64. ¿La distancia con PyTorch es un efecto del modelo grande?** No. Con los seis modelos de escalado en la GPU, el prefill de 2048 tokens de PyTorch eager queda de 5,7 a 7,0 veces por delante en todos y el decode con contexto 2048, de 1,13 a 1,39 veces (tabla {{ref scale_table}}). Lo que sí enseñó el barrido es que el decode de una petición en la GPU crece con las capas (0,67 a 0,94 ms por capa) y casi nada con el ancho: la atención de cada capa, con un bloque por cabeza, es lo que lo marca, y es el mismo hallazgo que E62 vio kernel por kernel.
+
+**E65. ¿Desde qué corpus conviene la GPU en el tokenizador?** Entrenar, desde el más chico medido (0,26 MB, 3,9 veces más rápido que CPU-mt); codificar, recién desde unos 0,5 MB, porque las 768 pasadas cuestan unos 50 ms fijos en la GPU (figura {{ref tokenizer_corpus}}).
+
+**E66. ¿Tiene el servidor colas largas?** No: el p99 está a 1,16 veces la mediana con 16 clientes en la GPU (figura {{ref server_latency}}); con el lote lleno todas las peticiones esperan lo mismo.

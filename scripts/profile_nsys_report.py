@@ -91,10 +91,17 @@ def summarize(name, ranges, calls):
     return rows, (t0, t1)
 
 
+# Titles of the charts (the report is in Spanish) and the colours of the report palette (report/build.py).
+TITLES = {"ours_b1": "nuestro motor (generate), 1 solicitud", "ours_b16": "nuestro servidor, 16 clientes",
+          "torch_eager_b1": "PyTorch eager, lote 1", "torch_eager_b16": "PyTorch eager, lote 16",
+          "torch_compiled_b1": "PyTorch compilado, lote 1", "torch_compiled_b16": "PyTorch compilado, lote 16"}
+
+
 def timeline(name, ranges, calls, window):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+    import matplotlib.ticker as mticker
 
     t0, t1 = window
     # zoom: two consecutive decode ranges near the middle of the capture
@@ -105,16 +112,17 @@ def timeline(name, ranges, calls, window):
     else:
         zoom = (t0, t1)
     view = (t0, t1)
-    title_view = "whole capture"
+    title_view = "captura entera"
+    title_zoom = "detalle de dos pasos de decode"
     if t1 - t0 > 200e6:  # a long capture (the server): 100 ms in the middle keeps the chart readable
         mid_t = (t0 + t1) // 2
         view = (mid_t, mid_t + 100_000_000)
-        title_view = "100 ms in the middle of the capture"
-        zoom = (decodes[len(decodes) // 2][0], decodes[len(decodes) // 2 + 1][1]) if len(decodes) >= 4 else view
+        title_view = "100 ms en el medio de la captura"
         zoom = (view[0], view[0] + 8_000_000)
-    palette = {"tokenize": "#9467bd", "prefill": "#1f77b4", "decode": "#d62728", "sample": "#2ca02c"}
-    fig, axes = plt.subplots(2, 1, figsize=(9.2, 5.0))
-    for ax, (a, b), title in ((axes[0], view, title_view), (axes[1], zoom, "zoom on two decode steps")):
+        title_zoom = "detalle de los primeros 8 ms de esa vista"
+    palette = {"tokenize": "#6a4ce2", "prefill": "#257de0", "decode": "#e0610e", "sample": "#00a07f"}
+    fig, axes = plt.subplots(2, 1, figsize=(9.2, 4.6))
+    for ax, (a, b), title in ((axes[0], view, title_view), (axes[1], zoom, title_zoom)):
         for label, s, e in ranges:
             if e < a or s > b:
                 continue
@@ -127,20 +135,22 @@ def timeline(name, ranges, calls, window):
                 ax.broken_barh([((s - a) / 1e6, max((e - s) / 1e6, (b - a) / 1e6 / 800))], (2, 0.8), facecolors="black",
                                edgecolors="none")
             elif label.startswith("cudaMemcpy"):
-                ax.broken_barh([((s - a) / 1e6, max((e - s) / 1e6, (b - a) / 1e6 / 800))], (1, 0.8), facecolors="#ff7f0e",
+                ax.broken_barh([((s - a) / 1e6, max((e - s) / 1e6, (b - a) / 1e6 / 800))], (1, 0.8), facecolors="#d9467f",
                                edgecolors="none")
             elif "Synchronize" in label:
                 ax.broken_barh([((s - a) / 1e6, max((e - s) / 1e6, (b - a) / 1e6 / 800))], (0, 0.8), facecolors="0.55",
                                edgecolors="none")
         ax.set_yticks([3.5, 2.4, 1.4, 0.4])
-        ax.set_yticklabels(["NVTX", "kernel launches", "memcpy", "synchronize"], fontsize=7)
+        ax.set_yticklabels(["rangos NVTX", "lanzar kernels", "cudaMemcpy", "sincronizar"], fontsize=7)
         ax.set_xlim(0, (b - a) / 1e6)
         ax.set_ylim(0, 4.2)
-        ax.set_xlabel("ms from the start of the view", fontsize=7)
-        ax.set_title(f"{name}: {title}", fontsize=8)
+        ax.set_xlabel("ms desde el comienzo de la vista (lado de la CPU)", fontsize=7)
+        ax.xaxis.set_major_formatter(mticker.FuncFormatter(lambda v, _p: f"{v:g}".replace(".", ",")))
+        ax.set_title(f"{TITLES.get(name, name)}: {title}", fontsize=8, loc="left")
         ax.tick_params(labelsize=7)
     handles = [plt.Rectangle((0, 0), 1, 1, color=c) for c in palette.values()]
-    axes[0].legend(handles, palette.keys(), fontsize=6, ncol=4, loc="upper right")
+    axes[0].legend(handles, palette.keys(), fontsize=6.5, ncol=4, loc="lower right", bbox_to_anchor=(1.0, 1.0),
+                   frameon=False, borderaxespad=0.2)
     fig.tight_layout()
     fig.savefig(OUT / f"timeline_{name}.png", dpi=150)
     plt.close(fig)
